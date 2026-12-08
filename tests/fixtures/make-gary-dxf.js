@@ -3,7 +3,7 @@
 // Run: node tests/fixtures/make-gary-dxf.js   (the .dxf is committed; rerun only when changing this script)
 'use strict';
 const fs = require('fs'), path = require('path');
-const OX = 9664.280867263796, OY = -7029.681522978141; // the plan block's insertion point in the source drawing
+const OX = 5123.456789, OY = -4321.987654; // an arbitrary insertion point far from the origin (not a real project's)
 const out = [];
 const g = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
 const W0 = '原有隔間牆結構', W1 = '新作隔間牆', OP = '門組窗戶', FU = '新作傢俱', TX = '文字說明';
