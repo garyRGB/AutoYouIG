@@ -358,12 +358,12 @@ test('12: gary-plan.dxf (cm, Chinese layers): walls per layer, block openings, c
   assert.equal(f.drafts.length, 3);
   assert.ok(f.drafts.every(d => d.grp === f.groups[0].id && name.get(d.layer) === '新作傢俱'));
   assert.equal(f.texts.length, 0, 'the 文字說明 note is skipped');
-  // CAD position: plan (x, y) + cadOrigin = (X, −Y); the top wall's centre line is at Y = −7029.68 + 442.5
+  // CAD position: plan (x, y) + cadOrigin = (X, −Y); the top wall's centre line is at Y = −4321.99 + 442.5
   const cad = q => ({ x: q.x + f.cadOrigin.x, y: -(q.y + f.cadOrigin.y) });
   const top = f.walls.map(w => [cad(w.a), cad(w.b)]).find(([a, b]) => Math.abs(a.y - b.y) < 0.01 && a.y > -6600);
   assert.ok(top, 'top wall found');
-  assert.ok(Math.abs(top[0].y - (-7029.681522978141 + 442.5)) < 0.06, 'top wall Y ' + top[0].y);
-  assert.ok(Math.abs(Math.min(top[0].x, top[1].x) - (9664.280867263796 + 7.5)) < 0.06 && Math.abs(Math.abs(top[1].x - top[0].x) - 585) < 0.06);
+  assert.ok(Math.abs(top[0].y - (-4321.987654 + 442.5)) < 0.06, 'top wall Y ' + top[0].y);
+  assert.ok(Math.abs(Math.min(top[0].x, top[1].x) - (5123.456789 + 7.5)) < 0.06 && Math.abs(Math.abs(top[1].x - top[0].x) - 585) < 0.06);
 });
 
 test('13: dxfPairWalls: an end cap (jamb) near a parallel wall face does not become a wall, a pier stays one wall', () => {

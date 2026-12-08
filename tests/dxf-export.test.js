@@ -108,7 +108,7 @@ test('1: R2000 structure: section order, handles unique, $HANDSEED above every h
 
 test('Gary CAD round trip preserves original layers and coordinates with editable wall, opening and furniture blocks', () => {
   const f = floor();
-  f.cadOrigin = { x: 9600, y: 7000 };
+  f.cadOrigin = { x: 5100, y: 4300 };
   f.walls.forEach((w, i) => { w.layer = i < 3 ? 'existing' : 'new'; });
   f.ops.forEach(o => { o.layer = 'openings'; });
   f.furn.forEach(o => { o.layer = 'furniture'; o.color = '#82634b'; });
@@ -125,8 +125,8 @@ test('Gary CAD round trip preserves original layers and coordinates with editabl
   assert.equal(inserted('FP_WALL_').length, f.walls.length);
   assert.equal(inserted('FP_OPEN_').length, f.ops.length);
   assert.equal(inserted('FP_REF_').length, 1);
-  assert.equal(+v(inserted('FP_WALL_')[0], 10), 96000);
-  assert.equal(+v(inserted('FP_WALL_')[0], 20), -70000);
+  assert.equal(+v(inserted('FP_WALL_')[0], 10), 51000);
+  assert.equal(+v(inserted('FP_WALL_')[0], 20), -43000);
   const back = importBack(text).project;
   const b = back.floors[0], absolute = (floor, point) => ({
     x: point.x + floor.cadOrigin.x, y: point.y + floor.cadOrigin.y,
