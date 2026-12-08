@@ -146,6 +146,33 @@ test('Gary CAD round trip preserves original layers and coordinates with editabl
   assert.ok(b.furn.every(o => byLayer.get(o.layer) === '新作傢俱' && o.color === '#82634b'));
 });
 
+test('gary-plan.dxf round trip: exact layer colours (ACI 30 stays 30), room area labels not doubled, CAD position kept', () => {
+  const gcat = Object.assign({}, cat, {
+    sofa3: { id: 'sofa3', name: 'Üçlü Kanepe', en: '3 Seat Sofa', w: 210, d: 90, h: 80, k: 'sofa' },
+    fridge: { id: 'fridge', name: 'Buzdolabı', en: 'Refrigerator', w: 70, d: 70, h: 180, k: 'rect' },
+  });
+  const imp = text => { let n = 0; return api.dxfToProject(text, { uid: () => 'g' + (++n), L: (a, b) => b, catalog: gcat, colors: ['#eeeeee'] }).project; };
+  const src = imp(read('tests/fixtures/gary-plan.dxf')), f = src.floors[0];
+  const { text } = api.dxfFromPlan(src, [f], { units: f.cadUnits, geo, catName: o => gcat[o.type] && gcat[o.type].en });
+  const p = pairs(text), aci = {};
+  p.forEach((q, k) => {
+    if (q[0] !== 0 || q[1] !== 'LAYER') return;
+    let end = k + 1; while (p[end][0] !== 0) end++;
+    const rec = p.slice(k, end), nm = rec.find(r => r[0] === 2)[1];
+    aci[nm.replace(/\\U\+([0-9A-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))] = +rec.find(r => r[0] === 62)[1];
+  });
+  assert.deepEqual([aci['原有隔間牆結構'], aci['新作隔間牆'], aci['門組窗戶'], aci['新作傢俱']], [8, 1, 3, 30]);
+  const back = imp(text), b = back.floors[0];
+  assert.equal(back.layers.find(l => l.name === '新作傢俱').color, '#ff8000');
+  // the exported room name / area labels come back as room names; the area label is not left over as a text
+  assert.deepEqual(b.rooms.map(r => r.name).sort(), f.rooms.map(r => r.name).sort());
+  assert.equal(b.texts.length, 0, 'texts left after the round trip: ' + b.texts.map(t => t.text).join(', '));
+  const cad = (fl, q) => [Math.round((q.x + fl.cadOrigin.x) * 10) / 10, Math.round((q.y + fl.cadOrigin.y) * 10) / 10];
+  const ends = fl => fl.walls.map(w => [cad(fl, w.a), cad(fl, w.b)].sort().join(' ')).sort();
+  assert.deepEqual(ends(b), ends(f));
+  assert.deepEqual(b.furn.map(o => cad(b, o).join()).sort(), f.furn.map(o => cad(f, o).join()).sort());
+});
+
 test('2: Y axis flipped, units scaled (cm / mm / m) with the matching $INSUNITS', () => {
   const one = { id: 'f', name: 'F', walls: [W('w', 100, 200, 400, 200)], ops: [] };
   for (const [u, k, ins] of [['cm', 1, '5'], ['mm', 10, '4'], ['m', 0.01, '6']]) {
