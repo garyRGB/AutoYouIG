@@ -1607,7 +1607,7 @@ check('DXF import: an AutoCAD plan opens in a new tab with walls, openings, laye
     const out = { stats, tabs: tabs.length - tabsBefore, name: P.name, layers: P.layers.length,
       walls2d: document.querySelectorAll('#gWalls [data-id]').length, ops2d: document.querySelectorAll('#gOps [data-id]').length,
       drafts2d: document.querySelectorAll('#gSketch [data-id]').length, texts2d: document.querySelectorAll('#gTexts [data-id]').length, dashed,
-      svgOk: /<svg/.test(exportSvg().svg) };
+      svgOk: /<svg/.test(exportSvg().svg), unitsBtn: (document.querySelector('#toast button') || {}).textContent || '' };
     let bad = ''; try { dxfToProject('hello'); } catch (e) { bad = e.message; } out.bad = bad;
     let dwg = ''; try { dxfDecode(new TextEncoder().encode('AC1032\\0\\0junk')); } catch (e) { dwg = e.message; } out.dwg = dwg;
     // a layer's parallel drafting lines → walls (one undo step)
@@ -1630,6 +1630,7 @@ check('DXF import: an AutoCAD plan opens in a new tab with walls, openings, laye
   if (info.tabs !== 1) throw new Error('DXF import did not open in a new tab: ' + JSON.stringify(info));
   if (info.walls2d < 6 || info.ops2d < 3 || info.drafts2d !== s.drafts - 1 /* the line on the switched-off layer is hidden */ || info.texts2d < s.texts) throw new Error('imported DXF not drawn in 2D: ' + JSON.stringify(info));
   if (info.layers < 3) throw new Error('DXF layers missing: ' + JSON.stringify(info));
+  if (!/Units|Birim/.test(info.unitsBtn)) throw new Error('the import notice has no Units… button for a file whose header declares its unit: ' + JSON.stringify(info));
   if (!info.dashed) throw new Error('dashed drafting lines render without a dash array: ' + JSON.stringify(info));
   if (!info.svgOk) throw new Error('SVG export failed after a DXF import');
   if (!/valid DXF/.test(info.bad) || info.dwg !== 'DWG') throw new Error('non-DXF / DWG input was not rejected: ' + JSON.stringify(info));

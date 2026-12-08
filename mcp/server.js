@@ -2377,7 +2377,7 @@ function ifcRooms(walls) {
    Saf JS, bağımlılıksız; DOM'a ve global duruma dokunmaz. dxfToProject(text, opts) bir ASCII DXF metnini (R12 … 2018+)
    tek katlı bir Kat Planı projesine çevirir. dxfDecode(bytes) dosya baytlarını metne çevirir: UTF-8 (2007+) ya da
    $DWGCODEPAGE kod sayfası (ANSI_1254 Türkçe …). Plan: x = X, y = -Y (SVG'de y aşağı), her şey cm.
-   - Birim: $INSUNITS (mm, cm, m, inç, ft …); yoksa çizim boyutundan tahmin (opts.units ile zorlanabilir).
+   - Birim: $INSUNITS (mm, cm, m, inç, ft …); yoksa ya da duvarlara uymuyorsa çizim boyutundan tahmin (stats.unitsHeader: başlıktaki birim; opts.units ile zorlanabilir).
    - Katmanlar → P.layers (ad, renk, açık / kapalı, kilit, çıktı). Renk ACI / gerçek renk, BYLAYER / BYBLOCK,
      çizgi tipi (kesikli / noktalı / eksen) ve çizgi kalınlığı çizim (draft) nesnelerine taşınır.
    - LINE, LWPOLYLINE / POLYLINE (yay bombeleri), ARC, CIRCLE, ELLIPSE, SPLINE, SOLID / TRACE / 3DFACE, HATCH (dolgu),
@@ -2564,7 +2564,7 @@ function dxfToProject(text, opts = {}) {
   if (/^AC1\d{3}/.test(text)) throw new Error(tr('Bu bir DWG dosyası: CAD programında “Farklı kaydet → DXF” ile kaydedin', 'This is a DWG file: save it as DXF in your CAD program (Save As → DXF)'));
   const recs = dxfRecords(text);
   if (!recs.some(r => r.type === 'SECTION')) throw new Error(tr('Geçerli bir DXF dosyası değil', 'Not a valid DXF file'));
-  const stats = { version: '', units: '', unitsGuessed: false, layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
+  const stats = { version: '', units: '', unitsGuessed: false, unitsHeader: '', layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
   const skipT = t => { stats.skipped++; stats.skippedTypes[t] = (stats.skippedTypes[t] || 0) + 1; };
   // --- bölümler
   const sec = {}; let cur = null;
@@ -2863,18 +2863,28 @@ function dxfToProject(text, opts = {}) {
   let sc = null; const iu = hdr.$INSUNITS ? parseInt(hdr.$INSUNITS[70], 10) : 0;
   if (typeof opts.units === 'number' && opts.units > 0) { sc = opts.units; stats.units = opts.units + ' cm'; }
   else if (opts.units && DXF_UNIT_KEYS[opts.units]) { sc = DXF_UNIT_KEYS[opts.units]; stats.units = opts.units; }
-  else if (DXF_UNITS[iu]) { sc = DXF_UNITS[iu]; stats.units = DXF_UNIT_NAME[iu] || iu + ''; }
+  else if (DXF_UNITS[iu]) { sc = DXF_UNITS[iu]; stats.units = DXF_UNIT_NAME[iu] || iu + ''; stats.unitsHeader = stats.units; }
   const xs = [], ys = [];
   const eatAll = q => { xs.push(q[0]); ys.push(q[1]); };
   for (const p of prims) { if (p.t === 'pl' || p.t === 'fill') { eatAll(p.pts[0]); eatAll(p.pts[p.pts.length - 1]); } else if (p.t === 'arc') { eatAll(p.p0); eatAll(p.p1); } else if (p.t === 'circ') eatAll(p.c); else if (p.t === 'text') eatAll(p.p); else if (p.t === 'dim') { eatAll(p.a); eatAll(p.b); } }
   if (!xs.length) throw new Error(tr('DXF dosyasında çizilecek bir şey yok', 'The DXF file has nothing to draw'));
   const qt = (arr, f) => { const a = arr.slice().sort((p, q) => p - q); return a[Math.min(a.length - 1, Math.max(0, Math.floor(f * (a.length - 1))))]; };
   const qx0 = qt(xs, 0.02), qx1 = qt(xs, 0.98), qy0 = qt(ys, 0.02), qy1 = qt(ys, 0.98);
+  // başlıktaki birim çizime uymuyorsa (ör. $INSUNITS mm ama çizim cm: duvarlar 10 kat küçük çıkar) tahmine geç;
+  // ölçü duvar katmanlarının yayılımı (yoksa tüm çizim): duvarlar < 3 m ya da > 1 km tek kat planı olamaz
+  if (sc && stats.unitsHeader) {
+    const wx = [], wy = [];
+    for (const p of prims) if ((p.t === 'pl' || p.t === 'fill') && (DXF_GARY_WALLS.has(p.st.layer) || dxfHas(p.st.layer, DXF_RX_WALL))) for (const q of p.pts) { wx.push(q[0]); wy.push(q[1]); }
+    const byWalls = wx.length >= 8, W = sc * (byWalls ? Math.hypot(qt(wx, 0.98) - qt(wx, 0.02), qt(wy, 0.98) - qt(wy, 0.02)) : Math.hypot(qx1 - qx0, qy1 - qy0));
+    if (byWalls ? W < 300 || W > 100000 : W < 100 || W > 500000) sc = null;
+    else stats.unitsHeader = '';
+  }
   if (!sc) {
     const D = Math.hypot(qx1 - qx0, qy1 - qy0) || 1, imp = hdr.$MEASUREMENT && parseInt(hdr.$MEASUREMENT[70], 10) === 0;
     const cand = imp ? [['in', 2.54], ['ft', 30.48]] : [['mm', 0.1], ['cm', 1], ['m', 100]];
     let best = cand[0], bd = Infinity; for (const c of cand) { const e = Math.abs(Math.log10(D * c[1] / 2500)); if (e < bd - 1e-9) { bd = e; best = c; } }
     sc = best[1]; stats.units = best[0]; stats.unitsGuessed = true;
+    if (stats.unitsHeader === stats.units) { stats.unitsHeader = ''; stats.unitsGuessed = false; }
   }
   // aykırı uzak nesneler kaydırmayı bozmasın: çeyreklik sınırlarla, 1 m katlarına
   const sx0 = Math.floor(qx0 * sc / 100) * 100, sy0 = Math.floor(-qy1 * sc / 100) * 100;
@@ -3996,7 +4006,7 @@ tool('import_dxf',
     const text = dxfDecode(new Uint8Array(fs.readFileSync(p)));
     const { project, stats } = dxfToProject(text, { uid, colors: ROOMCOL, catalog: BYID, name: a.name || path.basename(p).replace(/\.dxf$/i, ''), units: a.units || null, walls: a.walls !== false, rooms: a.walls !== false });
     P = normalizeProject(project);
-    return 'Imported DXF ' + (stats.version || '') + ' "' + P.name + '" from ' + p + ' (units ' + stats.units + (stats.unitsGuessed ? ', guessed' : '') + '): ' + stats.walls + ' walls, ' + stats.ops + ' doors/windows, ' + stats.rooms + ' rooms, ' + stats.furn + ' furniture, ' + stats.drafts + ' drafting objects, ' + stats.texts + ' texts, ' + stats.dims + ' dimensions, ' + stats.layers + ' layer(s)' + (stats.truncated ? ', ' + stats.truncated + ' object(s) over the limit' : '') + (stats.skipped ? ', ' + stats.skipped + ' item(s) skipped (' + Object.keys(stats.skippedTypes).join(', ') + ')' : '') + '.\n\n' + summarize();
+    return 'Imported DXF ' + (stats.version || '') + ' "' + P.name + '" from ' + p + ' (units ' + stats.units + (stats.unitsHeader ? ', guessed; the file header says ' + stats.unitsHeader : stats.unitsGuessed ? ', guessed' : '') + '): ' + stats.walls + ' walls, ' + stats.ops + ' doors/windows, ' + stats.rooms + ' rooms, ' + stats.furn + ' furniture, ' + stats.drafts + ' drafting objects, ' + stats.texts + ' texts, ' + stats.dims + ' dimensions, ' + stats.layers + ' layer(s)' + (stats.truncated ? ', ' + stats.truncated + ' object(s) over the limit' : '') + (stats.skipped ? ', ' + stats.skipped + ' item(s) skipped (' + Object.keys(stats.skippedTypes).join(', ') + ')' : '') + '.\n\n' + summarize();
   });
 
 tool('save_project',
