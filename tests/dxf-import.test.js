@@ -12,7 +12,7 @@ const serverJs = read('mcp/server.js').replace(/\r\n/g, '\n');
 
 const api = new Function(
   markerBlock(appJs, 'IFC-IMPORT') + '\n' + markerBlock(appJs, 'DXF-IMPORT') +
-  '\n;return { dxfToProject, dxfDecode, dxfRecords, dxfStr, dxfMtext, dxfBulgePts, dxfSpline, dxfOcs, dxfPairWalls, dxfMergeWalls, DXF_ACI, dxfInk };'
+  '\n;return { dxfToProject, dxfDecode, dxfRecords, dxfStr, dxfMtext, dxfBulgePts, dxfSpline, dxfOcs, dxfPairWalls, dxfMergeWalls, DXF_ACI, dxfInk, ifcJoinWalls, ifcRooms };'
 )();
 
 const miniCatalog = {
@@ -400,4 +400,50 @@ test('14: a $INSUNITS that does not fit the walls (header mm, drawing cm) falls 
   const forced = api.dxfToProject(dxf(room(1), { header: mmHeader }), { uid: makeUid(), units: 'mm' });
   assert.equal(forced.stats.units, 'mm');
   assert.equal(forced.stats.unitsHeader, '');
+});
+
+test('15: dxfPairWalls: a pair wider than twice its length is not a wall; a thin wall inside a thicker one is part of it', () => {
+  const S = (ax, ay, bx, by) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, src: {} });
+  // the 12.5 cm end of a window recess and the outer face of the wall around the corner, 68 apart: not a 68 cm thick wall
+  assert.deepEqual(api.dxfPairWalls([S(0, 0, 0, 12.5), S(68, 0, 68, 12.5)]).walls, []);
+  // a 26 cm wall with a window recess drawn inside it (lines 6.7 and 19.5 from one face): one 26 cm wall, no 6.7 / 6.5 cm walls
+  const recess = api.dxfPairWalls([S(0, 0, 200, 0), S(0, 26, 200, 26), S(80, 6.7, 160, 6.7), S(80, 19.5, 160, 19.5)]);
+  assert.ok(recess.walls.length >= 1 && recess.walls.every(w => w.t === 26), JSON.stringify(recess.walls.map(w => w.t)));
+});
+
+test('16: a door block named 雙開門 on the wall layer is a double door, not wall lines', () => {
+  const W = '原有隔間牆結構';
+  const ln = (x0, y0, x1, y1) => [0, 'LINE', 8, W, 10, x0, 20, y0, 11, x1, 21, y1];
+  const pl = pts => [0, 'LWPOLYLINE', 8, W, 90, pts.length, 70, 1, ...pts.flatMap(([x, y]) => [10, x, 20, y])];
+  // a 400 × 300 room with 12 cm walls; the bottom wall has a 172 cm gap at x = 100…272 for the double door
+  const ents = [
+    pl([[0, 300], [400, 300], [400, 0], [272, 0], [272, 12], [388, 12], [388, 288], [12, 288], [12, 12], [100, 12], [100, 0], [0, 0]]),
+    [0, 'INSERT', 8, W, 2, '雙開門', 10, 100, 20, 0],
+  ];
+  // jambs in the wall thickness, two 84 cm leaves and swing arcs (on layer 0: they take the insert's layer)
+  const block = { name: '雙開門', entities: [
+    [0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 0, 20, 0, 10, 5, 20, 0, 10, 5, 20, 12, 10, 0, 20, 12],
+    [0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 167, 20, 0, 10, 172, 20, 0, 10, 172, 20, 12, 10, 167, 20, 12],
+    [0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 2, 20, 12, 10, 5, 20, 12, 10, 5, 20, 96, 10, 2, 20, 96],
+    [0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 167, 20, 12, 10, 170, 20, 12, 10, 170, 20, 96, 10, 167, 20, 96],
+    [0, 'ARC', 8, '0', 10, 2, 20, 12, 40, 84, 50, 0, 51, 90],
+    [0, 'ARC', 8, '0', 10, 170, 20, 12, 40, 84, 50, 90, 51, 180],
+  ] };
+  const { project } = api.dxfToProject(dxf(ents, { header: [9, '$INSUNITS', 70, 5], layers: [[0, 'LAYER', 2, W, 70, 0, 62, 6]], blocks: [block] }), { uid: makeUid() });
+  const f = project.floors[0];
+  assert.equal(f.ops.length, 1, JSON.stringify(f.ops));
+  assert.ok(['double', 'door'].includes(f.ops[0].type) && Math.abs(f.ops[0].w - 172) <= 6, JSON.stringify(f.ops[0]));
+  assert.equal(f.walls.length, 4, 'leaves and jambs do not become walls: ' + JSON.stringify(f.walls.map(w => w.t)));
+  assert.ok(f.walls.every(w => w.t === 12));
+  void ln;
+});
+
+test('17: a wall ending in a thicker column (axes offset) stays straight and still closes the room', () => {
+  const w = (ax, ay, bx, by, t) => ({ id: 'w' + ax + ay + bx + by, a: { x: ax, y: ay }, b: { x: bx, y: by }, t });
+  // left side: a 12 cm wall (axis x = 6) up to y = 250, then a 40 cm column (axis x = 20, body x 0…40) up to the bottom wall
+  const walls = [w(6, 6, 394, 6, 12), w(394, 6, 394, 294, 12), w(394, 294, 20, 294, 12), w(6, 6, 6, 250, 12), w(20, 250, 20, 294, 40)];
+  api.ifcJoinWalls(walls);
+  const left = walls[3], col = walls[4];
+  assert.ok(left.a.x === left.b.x && col.a.x === col.b.x, 'no slanted walls: ' + JSON.stringify([left, col]));
+  assert.equal(api.ifcRooms(walls).length, 1);
 });
