@@ -2420,6 +2420,7 @@ function dxfGaryCatalog(name) {
   return null;
 }
 const DXF_RX_ROOM = /^(room|rooms|oda|odalar|mahal|mahaller|space|spaces|raum|räume|piece|pièce|area|alan|alanlar)$/;
+const DXF_RX_AREA = /^\d+(?:[.,]\d+)?\s*(?:m²|m2|㎡|ft²|sq\.? ?ft)$/i; // oda alanı yazısı
 const DXF_RX_SLIDE = /^(slide|sliding|slider|sürgü[a-z0-9çğıöşü]*|surgu[a-z0-9çğıöşü]*|coulissant|schiebe[a-z]*)$/;
 const DXF_RX_DOUBLE = /^(double|dbl|çift|cift|pair|doppel)$/;
 // AutoCAD renk dizini (ACI) → #rrggbb; 7 (beyaz / siyah) ve tanımsızlar null (= tema mürekkebi)
@@ -2975,7 +2976,10 @@ function dxfToProject(text, opts = {}) {
       const ar = arcs.filter(a => !a.used && a.r > gap * (a.p.st.layer === DXF_GARY_OPENINGS ? 0.7 : 0.35) && a.r < gap * 1.2 && Math.abs(N(a.c)) < wl.t / 2 + 20 && (Math.abs(S(a.c) - g0) < 20 || Math.abs(S(a.c) - g1) < 20));
       if (ar.length) { // kanat çizgisi (menteşeden yay yarıçapı kadar) da kapıyla gider
         for (const l of anyLines) for (const a of ar) { const da = Math.hypot(l.a.x - a.c.x, l.a.y - a.c.y), db = Math.hypot(l.b.x - a.c.x, l.b.y - a.c.y), len = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y); if (Math.min(da, db) < 4 && Math.abs(len - a.r) < a.r * 0.15) l.used = true; }
-        return { kind: 'door', arcs: ar };
+        // yay bir kapı bloğunun içindeyse blok da kapıyla gider (bloktaki kanat dikdörtgeni planda ikinci kez çizilmesin)
+        const host = insOut.find(ins => ins.kind && !ins.used && ar.some(a => a.p.ix >= ins.from && a.p.ix < ins.to));
+        if (host) host.used = true;
+        return { kind: 'door', arcs: ar, ins: host };
       }
       const inGap = l => { const sa = S(l.a), sb = S(l.b), lo = Math.min(sa, sb), hi = Math.max(sa, sb); return Math.abs(N(l.a)) < wl.t / 2 + 3 && Math.abs(N(l.b)) < wl.t / 2 + 3 && lo > g0 - 8 && hi < g1 + 8 && hi - lo > gap * 0.7; };
       const wn = winLines.filter(inGap); if (wn.length) { wn.forEach(l => { l.used = true; }); return { kind: 'window', st: wn[0].p.st }; }
@@ -3076,13 +3080,15 @@ function dxfToProject(text, opts = {}) {
   for (const r of rooms) {
     let best = null;
     for (const t of textObjs) {
-      if (t.taken || !/\p{L}/u.test(t.o.text) || t.o.text.length > 40) continue;
+      if (t.taken || !/\p{L}/u.test(t.o.text) || t.o.text.length > 40 || DXF_RX_AREA.test(t.o.text.trim())) continue;
       const cx = t.o.x + Math.cos(-t.p.ang * Math.PI / 180) * t.o.text.length * t.o.size * 0.28, cy = t.o.y + Math.sin(-t.p.ang * Math.PI / 180) * t.o.text.length * t.o.size * 0.28;
       if (!inPoly({ x: cx, y: cy }, r.pts)) continue;
       const sc2 = t.o.size + (dxfHas(t.p.st.layer, DXF_RX_ROOM) ? 1000 : 0); if (!best || sc2 > best.sc) best = { t, sc: sc2 };
     }
     if (best) { r.name = best.t.o.text.slice(0, 60); best.t.taken = true; }
     else r.name = tr('Oda ', 'Room ') + (rooms.indexOf(r) + 1);
+    // oda katmanındaki alan yazısı ("13.97 m²") plandan kalkar: alanı uygulama kendisi yazar; DXF gidiş-dönüşünde iki kez görünmesin
+    for (const t of textObjs) if (!t.taken && dxfHas(t.p.st.layer, DXF_RX_ROOM) && DXF_RX_AREA.test(t.o.text.trim()) && inPoly({ x: t.o.x, y: t.o.y }, r.pts)) t.taken = true;
   }
   const keepTexts = texts.filter(o => !textObjs.some(t => t.o === o && t.taken));
   // çizgiler: aynı biçimdeki uç uca LINE'lar çoklu çizgiye birleşir
@@ -3193,12 +3199,32 @@ function dxfPairWalls(segs, o = {}) {
     }
   }
   cands.sort((p, q) => p.d - q.d);
+  // Uç kapama çizgisi (söve): iki ucu, birbiriyle duvar olmuş iki yüz çizgisinin uçlarına değen, duvar kalınlığı boyunda dik çizgi.
+  // Duvarın parçasıdır; 80 cm içindeki başka bir paralel yüzle (köşedeki dik duvar) eşleşip kalın, kısa sahte bir duvar olmasın.
+  const ends = new Map(), cell = (x, y) => Math.floor(x / 2) + ':' + Math.floor(y / 2);
+  for (const s of segs) if (s.L >= 1) for (const p of [s.a, s.b]) { const k = cell(p.x, p.y); if (!ends.has(k)) ends.set(k, []); ends.get(k).push(s); }
+  const touching = p => {
+    const out = [], cx = Math.floor(p.x / 2), cy = Math.floor(p.y / 2);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of ends.get((cx + i) + ':' + (cy + j)) || []) if (Math.min(Math.hypot(s.a.x - p.x, s.a.y - p.y), Math.hypot(s.b.x - p.x, s.b.y - p.y)) < 1) out.push(s);
+    return out;
+  };
+  const madePairs = new Map(), pk = (p, q) => p.i < q.i ? p.i + ':' + q.i : q.i + ':' + p.i;
+  const isCap = s => {
+    if (s.L > tmax + 2 || !madePairs.size) return false;
+    if (!s.capA) { s.capA = touching(s.a); s.capB = touching(s.b); }
+    for (const p of s.capA) for (const q of s.capB) {
+      const d = madePairs.get(pk(p, q));
+      if (d != null && Math.abs(s.L - d) <= Math.max(2, d * 0.15) && Math.abs(s.ux * p.ux + s.uy * p.uy) < 0.1) return true;
+    }
+    return false;
+  };
   const free = (s, lo, hi) => { // [lo, hi] (s1 parametresinde) kullanılmamış alt aralıkları
     let parts = [[lo, hi]];
     for (const [u0, u1] of s.busy) { const nx = []; for (const [a, b] of parts) { if (u1 <= a || u0 >= b) nx.push([a, b]); else { if (u0 > a) nx.push([a, u0]); if (u1 < b) nx.push([u1, b]); } } parts = nx; }
     return parts;
   };
   for (const c of cands) {
+    if (isCap(c.s1) || isCap(c.s2)) continue;
     const { s1, s2 } = c, P1 = t => ({ x: s1.a.x + s1.ux * t, y: s1.a.y + s1.uy * t });
     const to2 = t => { const p = P1(t); return (p.x - s2.a.x) * s2.ux + (p.y - s2.a.y) * s2.uy; };
     for (const [a, b] of free(s1, c.lo, c.hi)) {
@@ -3209,7 +3235,7 @@ function dxfPairWalls(segs, o = {}) {
         const A = P1(t0), Bp = P1(t1), sgn = (-(s2.a.x - s1.a.x) * s1.uy + (s2.a.y - s1.a.y) * s1.ux) >= 0 ? 1 : -1;
         const off = c.d / 2 * sgn, nx = -s1.uy, ny = s1.ux, r1 = v => Math.round(v * 10) / 10;
         out.push({ a: { x: r1(A.x + nx * off), y: r1(A.y + ny * off) }, b: { x: r1(Bp.x + nx * off), y: r1(Bp.y + ny * off) }, t: r1(c.d), src: s1.src });
-        s1.busy.push([t0, t1]); s2.busy.push([p, q]); usedSegs.add(s1); usedSegs.add(s2);
+        s1.busy.push([t0, t1]); s2.busy.push([p, q]); usedSegs.add(s1); usedSegs.add(s2); madePairs.set(pk(s1, s2), c.d);
       }
     }
   }

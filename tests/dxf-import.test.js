@@ -331,3 +331,48 @@ test('11: MCP import_dxf tool imports plan.dxf and updates working project', asy
     c.stop();
   }
 });
+
+// Catalogue entries the Chinese block names map to (dxfGaryCatalog: 雙人床 → bed, 三人沙發 → sofa, 冰箱 → fridge)
+const garyCatalog = Object.assign({}, miniCatalog, {
+  sofa3: { id: 'sofa3', name: 'Üçlü Kanepe', en: '3 Seat Sofa', w: 210, d: 90, h: 80, icon: '🛋', k: 'sofa', color: '#94a3b8' },
+  sofa2: { id: 'sofa2', name: 'İkili Kanepe', en: '2 Seat Sofa', w: 150, d: 90, h: 80, icon: '🛋', k: 'sofa', color: '#94a3b8' },
+  armchair: { id: 'armchair', name: 'Koltuk', en: 'Armchair', w: 90, d: 90, h: 80, icon: '🛋', k: 'sofa', color: '#94a3b8' },
+  fridge: { id: 'fridge', name: 'Buzdolabı', en: 'Refrigerator', w: 70, d: 70, h: 180, icon: '🧊', k: 'rect', color: '#e2e8f0' },
+});
+
+test('12: gary-plan.dxf (cm, Chinese layers): walls per layer, block openings, catalogue furniture, one 2D group, no stray pieces', () => {
+  const text = api.dxfDecode(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'gary-plan.dxf')));
+  const { project, stats } = api.dxfToProject(text, { uid: makeUid(), L: (a, b) => b, catalog: garyCatalog, colors: ['#eeeeee'] });
+  const f = project.floors[0], name = new Map(project.layers.map(l => [l.id, l.name]));
+  assert.equal(stats.units, 'cm');
+  // 4 existing walls + the new partition. The bedroom window's jamb is 80 cm from the right wall's outer face:
+  // it is the end of the top wall, not one face of a 15 cm long, 80 cm thick wall.
+  assert.deepEqual(f.walls.map(w => name.get(w.layer) + ' ' + w.t).sort(),
+    ['原有隔間牆結構 15', '原有隔間牆結構 15', '原有隔間牆結構 15', '原有隔間牆結構 15', '新作隔間牆 10']);
+  assert.deepEqual(f.ops.map(o => o.type + ' ' + o.w).sort(), ['door 90', 'door 90', 'window 120', 'window 120']);
+  assert.ok(f.ops.every(o => name.get(o.layer) === '門組窗戶'));
+  assert.deepEqual(f.furn.map(o => o.type).sort(), ['bed2', 'fridge', 'sofa3']);
+  assert.ok(f.furn.every(o => name.get(o.layer) === '新作傢俱' && o.color === '#ffffff'), 'unassigned finishes stay white');
+  // the wardrobe has no catalogue match → one movable 2D group; the door blocks leave no loose leaf rectangle behind
+  assert.equal(f.groups.length, 1);
+  assert.equal(f.drafts.length, 3);
+  assert.ok(f.drafts.every(d => d.grp === f.groups[0].id && name.get(d.layer) === '新作傢俱'));
+  assert.equal(f.texts.length, 0, 'the 文字說明 note is skipped');
+  // CAD position: plan (x, y) + cadOrigin = (X, −Y); the top wall's centre line is at Y = −7029.68 + 442.5
+  const cad = q => ({ x: q.x + f.cadOrigin.x, y: -(q.y + f.cadOrigin.y) });
+  const top = f.walls.map(w => [cad(w.a), cad(w.b)]).find(([a, b]) => Math.abs(a.y - b.y) < 0.01 && a.y > -6600);
+  assert.ok(top, 'top wall found');
+  assert.ok(Math.abs(top[0].y - (-7029.681522978141 + 442.5)) < 0.06, 'top wall Y ' + top[0].y);
+  assert.ok(Math.abs(Math.min(top[0].x, top[1].x) - (9664.280867263796 + 7.5)) < 0.06 && Math.abs(Math.abs(top[1].x - top[0].x) - 585) < 0.06);
+});
+
+test('13: dxfPairWalls: an end cap (jamb) near a parallel wall face does not become a wall, a pier stays one wall', () => {
+  const S = (ax, ay, bx, by) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, src: {} });
+  // the piece of a 15 cm wall between a window jamb (x = 520) and the corner of the perpendicular wall (outer face x = 600):
+  // the jamb and the free end of that outer face are 80 cm apart, but the jamb is the wall's end, not a wall face
+  const capCase = api.dxfPairWalls([S(520, 0, 600, 0), S(520, 15, 585, 15), S(520, 0, 520, 15), S(600, 0, 600, 300), S(585, 15, 585, 300)]);
+  assert.deepEqual(capCase.walls.map(w => w.t).sort((a, b) => a - b), [15, 15]);
+  // a 30 cm long pier of a 15 cm wall: its faces are one wall, its two end caps (30 cm apart) are not a second one
+  const pier = api.dxfPairWalls([S(0, 0, 30, 0), S(0, 15, 30, 15), S(30, 0, 30, 15), S(0, 0, 0, 15)]);
+  assert.deepEqual(pier.walls.map(w => w.t), [15]);
+});
