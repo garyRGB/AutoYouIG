@@ -376,3 +376,28 @@ test('13: dxfPairWalls: an end cap (jamb) near a parallel wall face does not bec
   const pier = api.dxfPairWalls([S(0, 0, 30, 0), S(0, 15, 30, 15), S(30, 0, 30, 15), S(0, 0, 0, 15)]);
   assert.deepEqual(pier.walls.map(w => w.t), [15]);
 });
+
+test('14: a $INSUNITS that does not fit the walls (header mm, drawing cm) falls back to the guess; a fitting one is kept', () => {
+  // two closed outlines on the wall layer: an 800 × 600 room with 12-unit walls
+  const room = (k) => {
+    const box = (x0, y0, x1, y1) => [0, 'LWPOLYLINE', 8, 'wall', 90, 4, 70, 1, 10, x0 * k, 20, y0 * k, 10, x1 * k, 20, y0 * k, 10, x1 * k, 20, y1 * k, 10, x0 * k, 20, y1 * k];
+    return [box(0, 0, 824, 624), box(12, 12, 812, 612)];
+  };
+  const mmHeader = [9, '$INSUNITS', 70, 4];
+  // drawn in cm, header says mm: as mm the walls would span 1 m and be 1.2 cm thick
+  const wrong = api.dxfToProject(dxf(room(1), { header: mmHeader }), { uid: makeUid() });
+  assert.equal(wrong.stats.units, 'cm');
+  assert.equal(wrong.stats.unitsGuessed, true);
+  assert.equal(wrong.stats.unitsHeader, 'mm');
+  assert.ok(wrong.project.floors[0].walls.length >= 4 && wrong.project.floors[0].walls.every(w => w.t === 12), 'walls are 12 cm');
+  // drawn in mm with a mm header: the header stays
+  const right = api.dxfToProject(dxf(room(10), { header: mmHeader }), { uid: makeUid() });
+  assert.equal(right.stats.units, 'mm');
+  assert.equal(right.stats.unitsGuessed, false);
+  assert.equal(right.stats.unitsHeader, '');
+  assert.ok(right.project.floors[0].walls.every(w => w.t === 12));
+  // an explicit unit always wins, the header is not second-guessed
+  const forced = api.dxfToProject(dxf(room(1), { header: mmHeader }), { uid: makeUid(), units: 'mm' });
+  assert.equal(forced.stats.units, 'mm');
+  assert.equal(forced.stats.unitsHeader, '');
+});
