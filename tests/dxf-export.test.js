@@ -90,11 +90,60 @@ test('1: R2000 structure: section order, handles unique, $HANDSEED above every h
   assert.ok(parseInt(hdr('$HANDSEED'), 16) > Math.max(...handles));
   const tables = p.filter((q, k) => q[0] === 2 && k > 0 && p[k - 1][1] === 'TABLE').map(q => q[1]);
   assert.deepEqual(tables, ['VPORT', 'LTYPE', 'LAYER', 'STYLE', 'VIEW', 'UCS', 'APPID', 'DIMSTYLE', 'BLOCK_RECORD']);
+  const normal = p.filter((q, k) => q[0] === 0 && q[1] === 'ACDBPLACEHOLDER').map(q => p[p.indexOf(q) + 1][1]);
+  assert.equal(normal.length, 1, 'AutoCAD has a Normal plot style object');
+  for (let k = 0; k < p.length; k++) {
+    if (p[k][0] !== 0 || p[k][1] !== 'LAYER') continue;
+    let end = k + 1;
+    while (p[end][0] !== 0) end++;
+    assert.equal(p.slice(k, end).find(q => q[0] === 390)?.[1], normal[0], 'every layer must reference the plot style');
+  }
+  assert.ok(p.some(q => q[0] === 3 && q[1] === 'ACAD_PLOTSTYLENAME'));
   // every block (furniture + *D dimension blocks + model / paper space) has a BLOCK_RECORD of the same name
   const recs = new Set(), blks = [];
   p.forEach((q, k) => { if (q[0] === 0 && q[1] === 'BLOCK_RECORD') recs.add(p.slice(k).find(r => r[0] === 2)[1]); if (q[0] === 0 && q[1] === 'BLOCK') blks.push(p.slice(k).find(r => r[0] === 2)[1]); });
   assert.ok(blks.includes('*Model_Space') && blks.includes('*Paper_Space') && blks.some(b => b.startsWith('*D')));
   for (const b of blks) assert.ok(recs.has(b), 'BLOCK_RECORD for ' + b);
+});
+
+test('Gary CAD round trip preserves original layers and coordinates with editable wall, opening and furniture blocks', () => {
+  const f = floor();
+  f.cadOrigin = { x: 9600, y: 7000 };
+  f.walls.forEach((w, i) => { w.layer = i < 3 ? 'existing' : 'new'; });
+  f.ops.forEach(o => { o.layer = 'openings'; });
+  f.furn.forEach(o => { o.layer = 'furniture'; o.color = '#82634b'; });
+  f.drafts = [
+    { id: 'd1', grp: 'cad-symbol', layer: 'furniture', shape: 'pline', pts: [{ x: 530, y: 110 }, { x: 572, y: 110 }] },
+    { id: 'd2', grp: 'cad-symbol', layer: 'furniture', shape: 'circle', pts: [{ x: 550, y: 136 }, { x: 560, y: 136 }] },
+  ];
+  const layers = ['原有隔間牆結構', '新作隔間牆', '門組窗戶', '新作傢俱'].map((name, i) => ({
+    id: ['existing', 'new', 'openings', 'furniture'][i], name, color: '#64748b', vis: true,
+  }));
+  const { text } = api.dxfFromPlan({ name: 'Gary', layers }, [f], { units: 'mm', geo, catName: o => cat[o.type]?.en });
+  const ins = entities(text).filter(e => e.type === 'INSERT');
+  const inserted = name => ins.filter(e => v(e, 2).startsWith(name));
+  assert.equal(inserted('FP_WALL_').length, f.walls.length);
+  assert.equal(inserted('FP_OPEN_').length, f.ops.length);
+  assert.equal(inserted('FP_REF_').length, 1);
+  assert.equal(+v(inserted('FP_WALL_')[0], 10), 96000);
+  assert.equal(+v(inserted('FP_WALL_')[0], 20), -70000);
+  const back = importBack(text).project;
+  const b = back.floors[0], absolute = (floor, point) => ({
+    x: point.x + floor.cadOrigin.x, y: point.y + floor.cadOrigin.y,
+  });
+  const byLayer = new Map(back.layers.map(l => [l.id, l.name]));
+  assert.equal(b.cadUnits, 'mm');
+  assert.equal(b.walls.length, f.walls.length);
+  assert.equal(b.ops.length, f.ops.length);
+  assert.equal(b.furn.length, f.furn.length);
+  assert.equal(b.groups.length, 1);
+  assert.equal(b.drafts.filter(o => o.grp === b.groups[0].id).length, 2);
+  assert.deepEqual(absolute(b, b.walls[0].a), absolute(f, f.walls[0].a));
+  assert.deepEqual(absolute(b, b.walls[0].b), absolute(f, f.walls[0].b));
+  assert.deepEqual(absolute(b, b.furn[0]), absolute(f, f.furn[0]));
+  assert.deepEqual(b.walls.map(w => byLayer.get(w.layer)), f.walls.map(w => layers.find(l => l.id === w.layer).name));
+  assert.ok(b.ops.every(o => byLayer.get(o.layer) === '門組窗戶'));
+  assert.ok(b.furn.every(o => byLayer.get(o.layer) === '新作傢俱' && o.color === '#82634b'));
 });
 
 test('2: Y axis flipped, units scaled (cm / mm / m) with the matching $INSUNITS', () => {

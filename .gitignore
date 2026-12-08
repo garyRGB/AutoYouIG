@@ -6,6 +6,24 @@ Thumbs.db
 node_modules/
 package-lock.json
 
+# Local environment files and private credentials
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+id_ecdsa
+id_dsa
+credentials.json
+secrets.json
+
 # plan snapshots written by mcp/bridge.js (local user data, never committed)
 .fp-history/
 

@@ -2404,6 +2404,21 @@ const dxfHas = (name, rx) => dxfTok(name).some(w => rx.test(w));
 const DXF_RX_WALL = /^(wall|walls|wal|duvar[a-z0-9çğıöşü]*|perde|mur|murs|muro|muri|muros|wand|wande|waende|pared|paredes|partition|partitions|brick|tugla|tuğla|masonry|bims|gazbeton|ytong|muur)$/;
 const DXF_RX_DOOR = /^(door|doors|kap[ıi][a-z0-9çğıöşü]*|porte|portes|porta|porte|tur|tür|tuer|türen|turen|puerta|puertas|deur|deuren)$/;
 const DXF_RX_WIN = /^(window|windows|win|pencere[a-z0-9çğıöşü]*|fenetre|fenêtre|fenetres|fenster|ventana|ventanas|finestra|venster|glaz|glazing|cam)$/;
+const DXF_GARY_WALLS = new Set(['原有隔間牆結構', '新作隔間牆']);
+const DXF_GARY_OPENINGS = '門組窗戶';
+const DXF_GARY_FURN = new Set(['新作傢俱', '原有傢俱', '活動家具', '廚具設備', '衛浴設備', '電器']);
+const DXF_PLAN_WALL = /^FP_WALL_([0-9A-F]+)_(\d+)_(\d+)_(\d+)_(solid|curtain)$/i;
+const DXF_PLAN_OPENING = /^FP_OPEN_([0-9A-F]+)_([0-9A-F]+)_(door|double|slide|arch|window)_(\d+)_(\d+)_(\d+)_([01])_([01])$/i;
+function dxfGaryCatalog(name) {
+  const n = dxfStr(name).trim();
+  if (/^(?:台規單人加大床墊|單人床|雙人床|雙人床墊)$/u.test(n)) return 'bed';
+  if (/^[二三兩2-3]人沙發$/u.test(n)) return 'sofa';
+  if (/^(?:洗臉台|洗手台|洗臉盆)$/u.test(n)) return 'basin';
+  if (/^馬桶(?:\+免治馬桶圈)?$/u.test(n)) return 'wc';
+  if (/^(?:冰箱|\d+公分冰箱)$/u.test(n)) return 'fridge';
+  if (/^(?:瓦斯爐|IH電爐)$/iu.test(n)) return 'stove';
+  return null;
+}
 const DXF_RX_ROOM = /^(room|rooms|oda|odalar|mahal|mahaller|space|spaces|raum|räume|piece|pièce|area|alan|alanlar)$/;
 const DXF_RX_SLIDE = /^(slide|sliding|slider|sürgü[a-z0-9çğıöşü]*|surgu[a-z0-9çğıöşü]*|coulissant|schiebe[a-z]*)$/;
 const DXF_RX_DOUBLE = /^(double|dbl|çift|cift|pair|doppel)$/;
@@ -2572,6 +2587,8 @@ function dxfToProject(text, opts = {}) {
     } else if (r.type === 'LTYPE') ltypes.set(String(dxfGet(r, 2, '')).trim().toUpperCase(), dxfDash(dxfGet(r, 2, '')) || dxfDash(dxfGet(r, 3, '')));
   }
   const layerOf = n => layers.get(String(n || '0').toUpperCase()) || null;
+  const garyPlan = [...DXF_GARY_WALLS, DXF_GARY_OPENINGS].some(name => layers.has(name)) ||
+    layers.has('A-WALL-EXIST') && layers.has('A-WALL-NEW');
   // --- bloklar
   const blocks = new Map();
   { let b = null; const list = sec.BLOCKS || [];
@@ -2602,7 +2619,7 @@ function dxfToProject(text, opts = {}) {
   const prims = [], inserts = [], mlines = [];
   const W = (+opts.maxDrafts || DXF_MAX_DRAFTS) * 2;
   const style = (r, ctx) => {
-    let lay = String(dxfGet(r, 8, '0')).trim(); if (lay === '0' && ctx.layer) lay = ctx.layer;
+    let lay = dxfStr(String(dxfGet(r, 8, '0')).trim()); if (lay === '0' && ctx.layer) lay = ctx.layer;
     const L = layerOf(lay), ci = dxfNum(r, 62, 256), tc = dxfGet(r, 420);
     let col = tc != null ? '#' + ('00000' + (parseInt(tc, 10) & 0xffffff).toString(16)).slice(-6) : ci === 256 ? (L ? L.col : null) : ci === 0 ? ctx.col : DXF_ACI[Math.abs(ci)] || null;
     if (ci === 256 && tc == null && L == null) col = null;
@@ -2683,7 +2700,7 @@ function dxfToProject(text, opts = {}) {
   function boxOf(b, depth = 0) {
     const key = b.name.toUpperCase(); if (blockBox.has(key)) return blockBox.get(key);
     blockBox.set(key, null);
-    const save = prims.length; walk(b.ents, [1, 0, 0, 1, -b.bx, -b.by], { layer: '', col: null, dash: null, lw: -3, measure: true }, depth + 1);
+    const save = prims.length; walk(b.ents, [1, 0, 0, 1, 0, 0], { layer: '', col: null, dash: null, lw: -3, measure: true }, depth + 1);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const eat = q => { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; };
     for (let k = save; k < prims.length; k++) { const p = prims[k]; if (p.t === 'pl') p.pts.forEach(eat); else if (p.t === 'arc') { eat(p.p0); eat(p.pm); eat(p.p1); } else if (p.t === 'circ') { const r = Math.hypot(p.p[0] - p.c[0], p.p[1] - p.c[1]); eat([p.c[0] - r, p.c[1] - r]); eat([p.c[0] + r, p.c[1] + r]); } else if (p.t === 'fill') p.pts.forEach(eat); }
@@ -2696,6 +2713,8 @@ function dxfToProject(text, opts = {}) {
       if (dxfNum(r, 60, 0) === 1) continue;           // görünmez
       if (depth === 0 && dxfNum(r, 67, 0) === 1) continue; // kâğıt alanı
       const T = r.type, z = dxfNum(r, 38, 0), skip = t => { if (!ctx.measure) skipT(t); };
+      if (garyPlan && !ctx.measure && (T === 'LEADER' || T === 'MULTILEADER' ||
+          ['尺寸標註', '文字說明'].includes(dxfStr(String(dxfGet(r, 8, '0')).trim())))) continue;
       try {
         if (T === 'LINE') pl(r, ctx, M, [[dxfNum(r, 10), dxfNum(r, 20)], [dxfNum(r, 11), dxfNum(r, 21)]], false);
         else if (T === 'LWPOLYLINE') {
@@ -2796,13 +2815,36 @@ function dxfToProject(text, opts = {}) {
               const ox = ix + c * ci * cs - s * ri * rs, oy = iy + s * ci * cs + c * ri * rs;
               const m = dxfMul(m0, dxfMul([c * sx, s * sx, -s * sy, c * sy, ox, oy], [1, 0, 0, 1, -B.bx, -B.by]));
               const nm = bn.replace(/([a-zçğıöşü])([A-ZÇĞİÖŞÜ])/g, '$1 $2').replace(/(\d+)/g, ' $1 ');
-              const kind = ctx.measure ? null : dxfHas(nm, DXF_RX_DOOR) || dxfHas(st.layer, DXF_RX_DOOR) ? 'door' : dxfHas(nm, DXF_RX_WIN) || dxfHas(st.layer, DXF_RX_WIN) ? 'window' : null;
-              const ck = !ctx.measure && !kind && cat ? ifcCatKey(nm) : null;
-              if (kind || ck) {
+              let kind = ctx.measure ? null : dxfHas(nm, DXF_RX_DOOR) || dxfHas(st.layer, DXF_RX_DOOR) ? 'door' : dxfHas(nm, DXF_RX_WIN) || dxfHas(st.layer, DXF_RX_WIN) ? 'window' : null;
+              const planWall = ctx.measure ? null : DXF_PLAN_WALL.exec(bn);
+              const planOpening = ctx.measure ? null : DXF_PLAN_OPENING.exec(bn);
+              if (planOpening) kind = null;
+              const mixedOpening = !ctx.measure && st.layer === DXF_GARY_OPENINGS && !planOpening;
+              const reference = !ctx.measure && (/^FP_REF_/i.test(bn) || mixedOpening || planOpening || garyPlan && DXF_GARY_FURN.has(st.layer));
+              const ck = !ctx.measure && !kind && !mixedOpening && !planWall && !planOpening && !/^FP_REF_/i.test(bn) && cat ? (garyPlan && dxfGaryCatalog(bn)) || ifcCatKey(nm) : null;
+              if (kind || ck || reference || planWall) {
                 const box = boxOf(B, depth);
                 if (box) {
                   const from = prims.length; walk(B.ents, m, sub, depth + 1);
-                  inserts.push({ kind, ck, name: bn, m, box, from, to: prims.length, st, mirror: sx * sy < 0 });
+                  if (!kind && mixedOpening) {
+                    const width = box.x1 - box.x0, depth = box.y1 - box.y0;
+                    const geoms = prims.slice(from).filter(p => p.t === 'pl' || p.t === 'arc');
+                    if (geoms.some(p => p.t === 'arc')) kind = 'door';
+                    else if (geoms.length >= 3 && Math.max(width, depth) >= 3 * Math.min(width, depth)) {
+                      const longX = width > depth;
+                      const tx = longX ? m[0] : m[2], ty = longX ? m[1] : m[3], scale = Math.hypot(tx, ty);
+                      const along = ([x, y]) => (x * tx + y * ty) / scale;
+                      const across = ([x, y]) => (y * tx - x * ty) / scale;
+                      const length = Math.max(width, depth) * scale;
+                      const tracks = new Set(geoms.flatMap(p => p.pts.flatMap((a, j) => {
+                        const b = p.pts[j + 1] || (p.closed ? p.pts[0] : null);
+                        return b && Math.abs(along(a) - along(b)) > length * 0.34 && Math.abs(across(a) - across(b)) < length * 0.02
+                          ? [Math.round(across(a) * 10)] : [];
+                      })));
+                      if (tracks.size >= 3) kind = 'window';
+                    }
+                  }
+                  inserts.push({ kind, ck, reference, planWall, planOpening, name: bn, m, box, from, to: prims.length, st, mirror: sx * sy < 0 });
                   continue;
                 }
               }
@@ -2851,8 +2893,23 @@ function dxfToProject(text, opts = {}) {
   const draftOf = (o, st, wd) => { o.w = wd > 0 ? Math.max(0.5, Math.min(200, r1(wd * sc))) : lwCm(st.lw); if (st.dash) o.dash = st.dash; const c = dxfInk(st.col); if (c) o.color = c; return withLayer(o, st); };
   // --- duvarlar
   const walls = [], ops = [], wallLayers = new Set(), used = new Set();
-  const isWallLayer = n => dxfHas(n, DXF_RX_WALL);
+  const isWallLayer = n => DXF_GARY_WALLS.has(n) || dxfHas(n, DXF_RX_WALL);
   const wallOn = opts.walls !== false;
+  const exactWalls = new Map(), exactLayers = new Set();
+  const srcUnit = DXF_UNITS[iu] || sc;
+  const useInsert = ins => { ins.used = true; for (let i = ins.from; i < ins.to; i++) used.add(prims[i]); };
+  if (wallOn) for (const ins of inserts) {
+    if (!ins.planWall) continue;
+    const [, key, len, thickness, height, wt] = ins.planWall;
+    const a = P2(dxfAp(ins.m, 0, 0)), b = P2(dxfAp(ins.m, +len / 10 / srcUnit, 0));
+    const t = r1(+thickness / 10 / srcUnit * sc * Math.hypot(ins.m[2], ins.m[3]));
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 1 || t < 1 || +height < 10) continue;
+    const w = withLayer({ id: uid(), a, b, t, h: +height / 10, wt }, ins.st);
+    if (!exactWalls.has(key)) exactWalls.set(key, []);
+    exactWalls.get(key).push(w);
+    exactLayers.add(ins.st.layer);
+    useInsert(ins);
+  }
   if (wallOn) {
     // MLINE → duvar
     for (const ml of mlines) {
@@ -2864,7 +2921,7 @@ function dxfToProject(text, opts = {}) {
     // kalın çoklu çizgiler (genişlik ≥ 4 cm) ve paralel çizgi çiftleri, duvar katmanlarında
     const segs = [];
     for (const p of prims) {
-      if (used.has(p) || !isWallLayer(p.st.layer)) continue;
+      if (used.has(p) || exactLayers.has(p.st.layer) || !isWallLayer(p.st.layer)) continue;
       if (p.t === 'pl') {
         const pts = p.pts;
         if (p.wd && p.wd * sc >= DXF_WALL_T[0] && p.wd * sc <= DXF_WALL_T[1]) {
@@ -2876,7 +2933,7 @@ function dxfToProject(text, opts = {}) {
         for (let i = 0; i < p.pts.length; i++) { const a = P2(p.pts[i]), b = P2(p.pts[(i + 1) % p.pts.length]); if (Math.hypot(b.x - a.x, b.y - a.y) >= 5) segs.push({ a, b, src: p }); }
       }
     }
-    const pw = dxfPairWalls(segs, { tmin: DXF_WALL_T[0], tmax: DXF_WALL_T[1] });
+    const pw = dxfPairWalls(segs, { tmin: DXF_WALL_T[0], tmax: DXF_WALL_T[1], sameLayer: garyPlan });
     for (const w of pw.walls) walls.push(withLayer({ id: uid(), a: w.a, b: w.b, t: w.t, h: 0, wt: 'solid' }, w.src.st));
     for (const s of pw.used) { used.add(s.src); wallLayers.add(s.src.st.layer); }
     // dolgu (tarama) duvar katmanında ve duvar bulunduysa gereksiz (duvar kendini çizer)
@@ -2898,24 +2955,36 @@ function dxfToProject(text, opts = {}) {
     const sxl = Math.hypot(ux.x - o.x, ux.y - o.y), syl = Math.hypot(uy.x - o.x, uy.y - o.y);
     return Object.assign(ins, { cs, c, w: (b.x1 - b.x0) * sxl, d: (b.y1 - b.y0) * syl, rot: Math.atan2(ux.y - o.y, ux.x - o.x) * 180 / Math.PI });
   });
+  const openingOf = (w, lo, hi, ev) => withLayer(dxfOpening(w, lo, hi, ev, uid), ev.ins?.st || ev.arcs?.[0]?.p.st || ev.st);
   if (walls.length) {
     const evid = (wl, g0, g1) => {
       const L = Math.hypot(wl.b.x - wl.a.x, wl.b.y - wl.a.y) || 1, ux = (wl.b.x - wl.a.x) / L, uy = (wl.b.y - wl.a.y) / L, gap = g1 - g0;
       const S = q => (q.x - wl.a.x) * ux + (q.y - wl.a.y) * uy, N = q => -(q.x - wl.a.x) * uy + (q.y - wl.a.y) * ux;
-      for (const ins of insOut) { if (!ins.kind || ins.used) continue; const s = S(ins.c); if (s > g0 - 15 && s < g1 + 15 && Math.abs(N(ins.c)) < wl.t / 2 + 80) { ins.used = true; return { kind: ins.kind, ins, arcs: arcs.filter(a => a.p.ix >= ins.from && a.p.ix < ins.to) }; } }
-      const ar = arcs.filter(a => !a.used && a.r > gap * 0.35 && a.r < gap * 1.2 && Math.abs(N(a.c)) < wl.t / 2 + 20 && (Math.abs(S(a.c) - g0) < 20 || Math.abs(S(a.c) - g1) < 20));
+      for (const ins of insOut) {
+        if (!ins.kind || ins.used) continue;
+        const s = S(ins.c), mixed = ins.st.layer === DXF_GARY_OPENINGS;
+        if (mixed) {
+          const span = ins.cs.map(S), width = Math.max(...span) - Math.min(...span);
+          if (width < gap * 0.75 || width > gap * 1.3) continue;
+        }
+        if (s > g0 - 15 && s < g1 + 15 && Math.abs(N(ins.c)) < wl.t / 2 + (mixed ? 25 : 80)) {
+          ins.used = true;
+          return { kind: ins.kind, ins, arcs: arcs.filter(a => a.p.ix >= ins.from && a.p.ix < ins.to) };
+        }
+      }
+      const ar = arcs.filter(a => !a.used && a.r > gap * (a.p.st.layer === DXF_GARY_OPENINGS ? 0.7 : 0.35) && a.r < gap * 1.2 && Math.abs(N(a.c)) < wl.t / 2 + 20 && (Math.abs(S(a.c) - g0) < 20 || Math.abs(S(a.c) - g1) < 20));
       if (ar.length) { // kanat çizgisi (menteşeden yay yarıçapı kadar) da kapıyla gider
         for (const l of anyLines) for (const a of ar) { const da = Math.hypot(l.a.x - a.c.x, l.a.y - a.c.y), db = Math.hypot(l.b.x - a.c.x, l.b.y - a.c.y), len = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y); if (Math.min(da, db) < 4 && Math.abs(len - a.r) < a.r * 0.15) l.used = true; }
         return { kind: 'door', arcs: ar };
       }
       const inGap = l => { const sa = S(l.a), sb = S(l.b), lo = Math.min(sa, sb), hi = Math.max(sa, sb); return Math.abs(N(l.a)) < wl.t / 2 + 3 && Math.abs(N(l.b)) < wl.t / 2 + 3 && lo > g0 - 8 && hi < g1 + 8 && hi - lo > gap * 0.7; };
-      const wn = winLines.filter(inGap); if (wn.length) { wn.forEach(l => { l.used = true; }); return { kind: 'window' }; }
+      const wn = winLines.filter(inGap); if (wn.length) { wn.forEach(l => { l.used = true; }); return { kind: 'window', st: wn[0].p.st }; }
       const an = anyLines.filter(inGap); if (an.length >= 3) { an.forEach(l => { l.used = true; }); return { kind: 'window' }; }
       return null;
     };
     const merged = dxfMergeWalls(walls, { gap: DXF_WALL_GAP, open: DXF_OPEN_GAP, evid });
     walls.length = 0; walls.push(...merged.walls);
-    for (const g of merged.gaps) ops.push(dxfOpening(g.wall, g.s0, g.s1, g.ev, uid));
+    for (const g of merged.gaps) ops.push(openingOf(g.wall, g.s0, g.s1, g.ev));
     // sürekli duvarın üstüne konmuş kapı / pencere blokları
     for (const ins of insOut) {
       if (!ins.kind || ins.used) continue;
@@ -2926,20 +2995,44 @@ function dxfToProject(text, opts = {}) {
       if (hi - lo < 30) continue;
       if (ops.some(o => o.wall === best.w.id && Math.abs(o.d - (lo + hi) / 2) < (o.w + hi - lo) / 2)) continue;
       ins.used = true;
-      ops.push(dxfOpening(best.w, lo, hi, { kind: ins.kind, ins, arcs: arcs.filter(a => a.p.ix >= ins.from && a.p.ix < ins.to) }, uid));
+      ops.push(openingOf(best.w, lo, hi, { kind: ins.kind, ins, arcs: arcs.filter(a => a.p.ix >= ins.from && a.p.ix < ins.to) }));
     }
-    for (const ins of insOut) if (ins.used) for (let k = ins.from; k < ins.to; k++) used.add(prims[k]);
+    for (const ins of insOut) if (ins.used) useInsert(ins);
     for (const a of arcs) if (a.used) used.add(a.p);
     for (const l of [...winLines, ...anyLines]) if (l.used) used.add(l.p);
     // köşe birleştirme uçları kaydırır: açıklıklar dünyadaki yerlerinde kalsın
     const byId = new Map(walls.map(w => [w.id, w])), at = ops.map(o => { const w = byId.get(o.wall), L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1; return { x: w.a.x + (w.b.x - w.a.x) * o.d / L, y: w.a.y + (w.b.y - w.a.y) * o.d / L }; });
     ifcJoinWalls(walls);
     ops.forEach((o, k) => { const w = byId.get(o.wall), L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1; o.d = r1(Math.max(o.w / 2, Math.min(L - o.w / 2, (at[k].x - w.a.x) * (w.b.x - w.a.x) / L + (at[k].y - w.a.y) * (w.b.y - w.a.y) / L))); });
+    if (garyPlan) {
+      const collapsed = new Set(walls.filter(w => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) < 1).map(w => w.id));
+      for (let i = walls.length - 1; i >= 0; i--) if (collapsed.has(walls[i].id)) walls.splice(i, 1);
+      for (let i = ops.length - 1; i >= 0; i--) if (collapsed.has(ops[i].wall)) ops.splice(i, 1);
+    }
+  }
+  const estimatedWalls = walls.length;
+  for (const group of exactWalls.values()) walls.push(...group);
+  if (wallOn) for (const ins of insOut) {
+    if (!ins.planOpening) continue;
+    const [, , wallKey, type, width, height, sill, flip, positive] = ins.planOpening;
+    const c = P2(dxfAp(ins.m, 0, 0)), w = r1(+width / 10 / srcUnit * sc * Math.hypot(ins.m[0], ins.m[1]));
+    let host, offset, best = Infinity;
+    for (const wall of exactWalls.get(wallKey) || []) {
+      const len = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y), dx = wall.b.x - wall.a.x, dy = wall.b.y - wall.a.y;
+      const d = ((c.x - wall.a.x) * dx + (c.y - wall.a.y) * dy) / len;
+      const gap = Math.abs((c.y - wall.a.y) * dx - (c.x - wall.a.x) * dy) / len;
+      if (w <= len + 0.2 && d + 0.2 >= w / 2 && len - d + 0.2 >= w / 2 && gap < Math.min(best, wall.t / 2 + 2)) {
+        host = wall; offset = d; best = gap;
+      }
+    }
+    if (!host) continue;
+    ops.push(withLayer({ id: uid(), wall: host.id, d: r1(offset), w, h: +height / 10, sill: +sill / 10, type, flip: +flip, side: positive === '1' ? 1 : -1, open: 0 }, ins.st));
+    useInsert(ins);
   }
   // --- mobilya (katalogla eşleşen bloklar)
   const furn = [];
-  for (const ins of insOut) {
-    if (ins.used || ins.kind || !ins.ck || !cat) continue;
+  for (const ins of insOut.slice().sort((a, b) => (b.to - b.from) - (a.to - a.from))) {
+    if (ins.used || ins.kind || !ins.ck || !cat || prims.slice(ins.from, ins.to).some(p => used.has(p))) continue;
     let w = ins.w, d = ins.d; if (!(w >= 10 && d >= 10 && w <= 2000 && d <= 2000)) continue;
     let key = ins.ck; const lg = Math.max(w, d), sh = Math.min(w, d);
     if (key === 'sofa') key = lg >= 190 ? 'sofa3' : lg >= 130 ? 'sofa2' : 'armchair';
@@ -2949,11 +3042,12 @@ function dxfToProject(text, opts = {}) {
     if (lg > Math.max(def.w, def.d) * 3 || sh < Math.min(def.w, def.d) * 0.25) continue; // "TABLE" adlı antet bloğu masa olmasın
     let rot = ins.rot; // P2 y'yi çevirdiği için uygulama uzayındaki açı zaten ekranda saat yönü
     if ((w < d) !== (def.w < def.d) && lg > sh * 1.25 && Math.max(def.w, def.d) > Math.min(def.w, def.d) * 1.25) { [w, d] = [d, w]; rot += 90; }
-    furn.push(withLayer({ id: uid(), type: def.id, name: tr(def.name, def.en || def.name), icon: def.icon, k: def.k, w: Math.max(5, r1(w)), d: Math.max(5, r1(d)), h: def.h, color: def.color, x: ins.c.x, y: ins.c.y, rot: r1(((rot % 360) + 360) % 360), label: '' }, ins.st));
+    const sourceColor = /^FP_/i.test(ins.name) ? dxfInk(ins.st.col) : null;
+    furn.push(withLayer({ id: uid(), type: def.id, name: tr(def.name, def.en || def.name), icon: def.icon, k: def.k, w: Math.max(5, r1(w)), d: Math.max(5, r1(d)), h: def.h, color: sourceColor || (garyPlan ? '#ffffff' : def.color), x: ins.c.x, y: ins.c.y, rot: r1(((rot % 360) + 360) % 360), label: '' }, ins.st));
     ins.used = true; for (let k = ins.from; k < ins.to; k++) used.add(prims[k]);
   }
   // --- odalar
-  const rooms = [], texts = [], dims = [], drafts = [];
+  const rooms = [], texts = [], dims = [], drafts = [], groups = [];
   const inPoly = (q, poly) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A.y > q.y) !== (B.y > q.y) && q.x < (B.x - A.x) * (q.y - A.y) / (B.y - A.y) + A.x) c = !c; } return c; };
   const areaOf = pts => { let s = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; s += a.x * b.y - b.x * a.y; } return Math.abs(s) / 2; };
   if (opts.rooms !== false) {
@@ -2982,7 +3076,7 @@ function dxfToProject(text, opts = {}) {
   for (const r of rooms) {
     let best = null;
     for (const t of textObjs) {
-      if (t.taken || !/[A-Za-zÀ-ɏЀ-ӿ]/.test(t.o.text) || t.o.text.length > 40) continue;
+      if (t.taken || !/\p{L}/u.test(t.o.text) || t.o.text.length > 40) continue;
       const cx = t.o.x + Math.cos(-t.p.ang * Math.PI / 180) * t.o.text.length * t.o.size * 0.28, cy = t.o.y + Math.sin(-t.p.ang * Math.PI / 180) * t.o.text.length * t.o.size * 0.28;
       if (!inPoly({ x: cx, y: cy }, r.pts)) continue;
       const sc2 = t.o.size + (dxfHas(t.p.st.layer, DXF_RX_ROOM) ? 1000 : 0); if (!best || sc2 > best.sc) best = { t, sc: sc2 };
@@ -2992,22 +3086,37 @@ function dxfToProject(text, opts = {}) {
   }
   const keepTexts = texts.filter(o => !textObjs.some(t => t.o === o && t.taken));
   // çizgiler: aynı biçimdeki uç uca LINE'lar çoklu çizgiye birleşir
-  const lineKey = st => [st.layer, st.col, st.dash, st.lw].join('|');
+  const draftGroups = new Map();
+  for (const ins of insOut.filter(ins => ins.reference && !ins.used).sort((a, b) => (b.to - b.from) - (a.to - a.from))) {
+    const parts = prims.slice(ins.from, ins.to);
+    if (parts.some(p => draftGroups.has(p) || used.has(p))) continue;
+    const members = parts.filter(p => ['pl', 'arc', 'circ', 'fill'].includes(p.t));
+    if (members.length < 2) continue;
+    const id = uid();
+    groups.push({ id, vars: [], idx: 0 });
+    for (const p of members) draftGroups.set(p, id);
+  }
+  const draftPart = (p, o, width) => {
+    const groupId = draftGroups.get(p);
+    if (groupId) o.grp = groupId;
+    return draftOf(o, p.st, width);
+  };
+  const lineKey = p => [p.st.layer, p.st.col, p.st.dash, p.st.lw, draftGroups.get(p)].join('|');
   const lines = [];
   for (const p of prims) {
     if (used.has(p)) continue;
-    if (p.t === 'pl') { if (p.pts.length === 2 && !p.closed && !p.wd) lines.push(p); else { const pts = p.pts.map(P2).filter((q, i, a) => i === 0 || Math.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y) > 0.05); if (pts.length >= 2) drafts.push(draftOf(Object.assign({ id: uid(), shape: 'pline', pts }, p.closed && pts.length > 2 ? { closed: true } : {}), p.st, p.wd)); } }
-    else if (p.t === 'arc') { const pts = [P2(p.p0), P2(p.pm), P2(p.p1)]; drafts.push(draftOf({ id: uid(), shape: 'arc', pts }, p.st)); }
-    else if (p.t === 'circ') drafts.push(draftOf({ id: uid(), shape: 'circle', pts: [P2(p.c), P2(p.p)] }, p.st));
+    if (p.t === 'pl') { if (p.pts.length === 2 && !p.closed && !p.wd) lines.push(p); else { const pts = p.pts.map(P2).filter((q, i, a) => i === 0 || Math.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y) > 0.05); if (pts.length >= 2) drafts.push(draftPart(p, Object.assign({ id: uid(), shape: 'pline', pts }, p.closed && pts.length > 2 ? { closed: true } : {}), p.wd)); } }
+    else if (p.t === 'arc') { const pts = [P2(p.p0), P2(p.pm), P2(p.p1)]; drafts.push(draftPart(p, { id: uid(), shape: 'arc', pts })); }
+    else if (p.t === 'circ') drafts.push(draftPart(p, { id: uid(), shape: 'circle', pts: [P2(p.c), P2(p.p)] }));
     else if (p.t === 'fill') {
       const pts = p.pts.map(P2).filter((q, i, a) => i === 0 || Math.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y) > 0.05); if (pts.length < 3) continue;
-      const o = draftOf({ id: uid(), shape: 'pline', pts, closed: true }, p.st); if (p.fill !== 'none') { o.fill = p.fill; const c = dxfInk(p.st.col); if (c) o.fillCol = c; }
+      const o = draftPart(p, { id: uid(), shape: 'pline', pts, closed: true }); if (p.fill !== 'none') { o.fill = p.fill; const c = dxfInk(p.st.col); if (c) o.fillCol = c; }
       if (p.fill !== 'none') { o.w = Math.min(o.w, 0.5); delete o.dash; } // tarama / dolgunun CAD'de kenar çizgisi yok
       drafts.push(o);
     }
   }
   { const byKey = new Map(), K = q => Math.round(q.x * 20) + ',' + Math.round(q.y * 20);
-    for (const p of lines) { const a = P2(p.pts[0]), b = P2(p.pts[1]); if (Math.hypot(b.x - a.x, b.y - a.y) < 0.05) continue; const k = lineKey(p.st); let g = byKey.get(k); if (!g) byKey.set(k, g = { st: p.st, segs: [] }); g.segs.push({ a, b }); }
+    for (const p of lines) { const a = P2(p.pts[0]), b = P2(p.pts[1]); if (Math.hypot(b.x - a.x, b.y - a.y) < 0.05) continue; const k = lineKey(p); let g = byKey.get(k); if (!g) byKey.set(k, g = { ref: p, segs: [] }); g.segs.push({ a, b }); }
     for (const g of byKey.values()) {
       const at = new Map(), link = (k, e) => { let l = at.get(k); if (!l) at.set(k, l = []); l.push(e); };
       for (const s of g.segs) { s.ka = K(s.a); s.kb = K(s.b); link(s.ka, s); link(s.kb, s); }
@@ -3019,7 +3128,7 @@ function dxfToProject(text, opts = {}) {
         k = s0.ka; prev = s0;
         for (let n = nextOf(k, prev); n && !n.done; n = nextOf(k, prev)) { n.done = true; const fw = n.ka === k; pts.unshift(fw ? n.b : n.a); k = fw ? n.kb : n.ka; prev = n; if (pts.length > 2000) break; }
         let closed = false; if (pts.length > 3 && K(pts[0]) === K(pts[pts.length - 1])) { pts.pop(); closed = true; }
-        drafts.push(draftOf(Object.assign({ id: uid(), shape: 'pline', pts }, closed ? { closed: true } : {}), g.st));
+        drafts.push(draftPart(g.ref, Object.assign({ id: uid(), shape: 'pline', pts }, closed ? { closed: true } : {})));
       }
     }
   }
@@ -3027,12 +3136,13 @@ function dxfToProject(text, opts = {}) {
   if (drafts.length > maxD) { stats.truncated += drafts.length - maxD; drafts.length = maxD; }
   // --- proje
   const ts = walls.map(w => w.t).sort((a, b) => a - b), wallT = ts.length ? Math.max(5, Math.round(ts[ts.length >> 1])) : 20, wallH = 270;
-  for (const w of walls) w.h = wallH;
-  const usedLayers = new Set(); for (const arr of [walls, drafts, keepTexts, dims, rooms, furn]) for (const o of arr) if (o.layer) usedLayers.add(o.layer);
+  for (let i = 0; i < estimatedWalls; i++) walls[i].h = wallH;
+  const usedLayers = new Set(); for (const arr of [walls, ops, drafts, keepTexts, dims, rooms, furn]) for (const o of arr) if (o.layer) usedLayers.add(o.layer);
   const layersOut = outLayers.filter(l => l.id === '0' || usedLayers.has(l.id));
   Object.assign(stats, { layers: layersOut.length, drafts: drafts.length, texts: keepTexts.length, dims: dims.length, walls: walls.length, ops: ops.length, rooms: rooms.length, furn: furn.length });
   const name = String(opts.name || 'DXF').slice(0, 80);
-  const floor = { id: uid(), name: tr('Zemin Kat', 'Ground Floor'), walls, ops, furn, rooms, slabs: [], voids: [], sections: [], axes: [], dims, texts: keepTexts, sketches: [], drafts, groups: [], slabFloor: 'none', slabColor: null };
+  const liveGroups = new Set(drafts.map(o => o.grp).filter(Boolean));
+  const floor = { id: uid(), name: tr('Zemin Kat', 'Ground Floor'), walls, ops, furn, rooms, slabs: [], voids: [], sections: [], axes: [], dims, texts: keepTexts, sketches: [], drafts, groups: groups.filter(g => liveGroups.has(g.id)), cadOrigin: { x: sx0, y: sy0 }, cadUnits: stats.units, slabFloor: 'none', slabColor: null };
   const project = { v: 2, name, grid: 10, gridType: 'square', wallT, wallH, bg: null, lib: { shapes: [] }, textures: [], floors: [floor] };
   if (layersOut.length > 1) { project.layers = layersOut; project.activeLayer = '0'; }
   return { project, stats };
@@ -3072,6 +3182,7 @@ function dxfPairWalls(segs, o = {}) {
     grp.sort((p, q) => p.rho - q.rho);
     for (let i = 0; i < grp.length; i++) for (let j = i + 1; j < grp.length && grp[j].rho - grp[i].rho <= tmax + 2; j++) {
       const s1 = grp[i], s2 = grp[j];
+      if (o.sameLayer && s1.src?.st?.layer !== s2.src?.st?.layer) continue;
       if (Math.abs(s1.ux * s2.uy - s1.uy * s2.ux) > 0.026) continue; // ≤ 1,5°
       const id = s1.i < s2.i ? s1.i + ':' + s2.i : s2.i + ':' + s1.i; if (seen.has(id)) continue; seen.add(id);
       const m2 = { x: (s2.a.x + s2.b.x) / 2, y: (s2.a.y + s2.b.y) / 2 }, d = Math.abs(-(m2.x - s1.a.x) * s1.uy + (m2.y - s1.a.y) * s1.ux);
