@@ -2231,6 +2231,16 @@ function ifcCleanPoly(pts) {
   return out;
 }
 // Köşe ve T birleşimleri: yakın uçları iki duvarın orta çizgilerinin kesişimine taşır (wallJoints ≤ 1 cm uçları birleştirir)
+// İki paralel duvarın p ve q uçları uç uca, eksenleri kaymış (basamak) ve gövdeleri yan yana değiyor mu?
+function ifcJog(w1, p, w2, q) {
+  const L = Math.hypot(w1.b.x - w1.a.x, w1.b.y - w1.a.y) || 1, ux = (w1.b.x - w1.a.x) / L, uy = (w1.b.y - w1.a.y) / L;
+  const L2 = Math.hypot(w2.b.x - w2.a.x, w2.b.y - w2.a.y) || 1;
+  if (Math.abs(ux * (w2.b.y - w2.a.y) - uy * (w2.b.x - w2.a.x)) / L2 > 0.02) return false;
+  const along = (q.x - p.x) * ux + (q.y - p.y) * uy, off = Math.abs(-(q.x - p.x) * uy + (q.y - p.y) * ux);
+  if (Math.abs(along) > 2 || off < 1.5 || off > (w1.t + w2.t) / 2 + 1) return false;
+  const o1 = p === w1.a ? w1.b : w1.a, o2 = q === w2.a ? w2.b : w2.a;
+  return ((o1.x - p.x) * ux + (o1.y - p.y) * uy) * ((o2.x - q.x) * ux + (o2.y - q.y) * uy) < 0; // iki duvar basamaktan zıt yönlere gider
+}
 function ifcJoinWalls(walls) {
   const ends = []; for (const w of walls) ends.push({ w, k: 'a' }, { w, k: 'b' });
   const dirOf = w => { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1; return { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L, L }; };
@@ -2253,7 +2263,9 @@ function ifcJoinWalls(walls) {
       const X = meet(e1.w, best.w), tol = Math.max(e1.w.t, best.w.t) * 1.5 + 1;
       const p2 = best.w[best.k];
       if (X && Math.hypot(X.x - p1.x, X.y - p1.y) < tol && Math.hypot(X.x - p2.x, X.y - p2.y) < tol) { p1.x = p2.x = r1(X.x); p1.y = p2.y = r1(X.y); }
-      else if (bd > 0) { p1.x = p2.x = r1((p1.x + p2.x) / 2); p1.y = p2.y = r1((p1.y + p2.y) / 2); }
+      else if (bd > 0 && !(!X && ifcJog(e1.w, p1, best.w, p2))) { p1.x = p2.x = r1((p1.x + p2.x) / 2); p1.y = p2.y = r1((p1.y + p2.y) / 2); }
+      // paralel, eksenleri kaymış ve uç uca değen iki duvar (duvar ucunda daha kalın bir kolon): uçlar ortalanırsa ikisi de eğrilir;
+      // basamak olarak kalır, ifcRooms bu basamağı oda sınırına bağlar
       done.add(e1); done.add(best); continue;
     }
     // T birleşimi: uç başka bir duvarın gövdesine yakın ama ona ulaşmıyorsa orta çizgisine uzat
@@ -2350,6 +2362,8 @@ function ifcRooms(walls) {
     let prev = null;
     for (const t of ts) { const nd = node(s.a.x + dx * t, s.a.y + dy * t); if (prev) link(prev, nd); prev = nd; }
   }
+  // basamak: uç uca değen, eksenleri kaymış paralel duvarlar (ifcJoinWalls onları eğmeden bırakır) oda sınırında birleşir
+  if (segs.length <= 400) for (const s of segs) for (const o of segs) if (s !== o) for (const p of [s.a, s.b]) for (const q of [o.a, o.b]) if (ifcJog(s, p, o, q)) link(node(p.x, p.y), node(q.x, q.y));
   const all = [...nodes.values()];
   for (let ch = true; ch;) { ch = false; for (const nd of all) if (nd.out.length === 1) { const o = nd.out[0].to; o.out = o.out.filter(e => e.to !== nd); nd.out = []; ch = true; } } // açık uçlar
   for (const nd of all) nd.out.sort((p, q) => p.ang - q.ang);
@@ -2821,6 +2835,8 @@ function dxfToProject(text, opts = {}) {
               const planOpening = ctx.measure ? null : DXF_PLAN_OPENING.exec(bn);
               if (planOpening) kind = null;
               const mixedOpening = !ctx.measure && st.layer === DXF_GARY_OPENINGS && !planOpening;
+              // duvar katmanına konmuş Çince adlı kapı / pencere blokları (雙開門 = çift kanatlı kapı): duvar çizgisi değil, açıklıktır
+              if (!kind && !ctx.measure && !mixedOpening && !planOpening && (DXF_GARY_WALLS.has(st.layer) || dxfHas(st.layer, DXF_RX_WALL))) kind = /[門门]/.test(bn) ? 'door' : /窗/.test(bn) ? 'window' : null;
               const reference = !ctx.measure && (/^FP_REF_/i.test(bn) || mixedOpening || planOpening || garyPlan && DXF_GARY_FURN.has(st.layer));
               const ck = !ctx.measure && !kind && !mixedOpening && !planWall && !planOpening && !/^FP_REF_/i.test(bn) && cat ? (garyPlan && dxfGaryCatalog(bn)) || ifcCatKey(nm) : null;
               if (kind || ck || reference || planWall) {
@@ -2930,9 +2946,11 @@ function dxfToProject(text, opts = {}) {
       for (const p of ml.prims) used.add(p);
     }
     // kalın çoklu çizgiler (genişlik ≥ 4 cm) ve paralel çizgi çiftleri, duvar katmanlarında
-    const segs = [];
+    const segs = [], inOpening = new Set();
+    for (const ins of inserts) if (ins.kind) for (let i = ins.from; i < ins.to; i++) inOpening.add(prims[i]);
     for (const p of prims) {
-      if (used.has(p) || exactLayers.has(p.st.layer) || !isWallLayer(p.st.layer)) continue;
+      if (used.has(p) || exactLayers.has(p.st.layer) || !isWallLayer(p.st.layer) || inOpening.has(p)) continue;
+      if (garyPlan && p.st.dash) continue; // duvar katmanındaki kesikli çizgi: üstteki kiriş / dolap izi, duvar değil
       if (p.t === 'pl') {
         const pts = p.pts;
         if (p.wd && p.wd * sc >= DXF_WALL_T[0] && p.wd * sc <= DXF_WALL_T[1]) {
@@ -2971,6 +2989,9 @@ function dxfToProject(text, opts = {}) {
     const evid = (wl, g0, g1) => {
       const L = Math.hypot(wl.b.x - wl.a.x, wl.b.y - wl.a.y) || 1, ux = (wl.b.x - wl.a.x) / L, uy = (wl.b.y - wl.a.y) / L, gap = g1 - g0;
       const S = q => (q.x - wl.a.x) * ux + (q.y - wl.a.y) * uy, N = q => -(q.x - wl.a.x) * uy + (q.y - wl.a.y) * ux;
+      // boşluğu kendi gövdesinin içinde daha ince bir duvar dolduruyorsa (iki kolon arasındaki kapı duvarı) açıklık o duvarındır, bu değil
+      if (walls.some(w2 => w2 !== wl && w2.t < wl.t - 1 && Math.abs(N(w2.a)) < wl.t / 2 && Math.abs(N(w2.b)) < wl.t / 2
+        && Math.min(g1, Math.max(S(w2.a), S(w2.b))) - Math.max(g0, Math.min(S(w2.a), S(w2.b))) >= gap * 0.8)) return null;
       for (const ins of insOut) {
         if (!ins.kind || ins.used) continue;
         const s = S(ins.c), mixed = ins.st.layer === DXF_GARY_OPENINGS;
@@ -3002,11 +3023,23 @@ function dxfToProject(text, opts = {}) {
     // sürekli duvarın üstüne konmuş kapı / pencere blokları
     for (const ins of insOut) {
       if (!ins.kind || ins.used) continue;
+      // 門組窗戶 blokları kanadı ve yayı da kapsar: kutu duvara değmeli (merkez kanat kadar içeride kalır) ve blok genişliği duvar boyunca olmalı
+      const mixed = ins.st.layer === DXF_GARY_OPENINGS, ia = ins.rot * Math.PI / 180, ix = Math.cos(ia), iy = Math.sin(ia);
       let best = null, bd = Infinity;
-      for (const w of walls) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 30) continue; const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = (ins.c.x - w.a.x) * ux + (ins.c.y - w.a.y) * uy, n = Math.abs(-(ins.c.x - w.a.x) * uy + (ins.c.y - w.a.y) * ux); if (s > 0 && s < L && n < w.t / 2 + 40 && n < bd) { bd = n; best = { w, s, ux, uy, L }; } }
+      for (const w of walls) {
+        const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 30) continue;
+        const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, s = (ins.c.x - w.a.x) * ux + (ins.c.y - w.a.y) * uy, n = Math.abs(-(ins.c.x - w.a.x) * uy + (ins.c.y - w.a.y) * ux);
+        if (!(s > 0 && s < L)) continue;
+        const ns = ins.cs.map(q => -(q.x - w.a.x) * uy + (q.y - w.a.y) * ux), n0 = Math.min(...ns), n1 = Math.max(...ns), edge = n0 > 0 ? n0 : n1 < 0 ? -n1 : 0;
+        const touch = Math.abs(ix * ux + iy * uy) > 0.97 && edge <= w.t / 2 + 3 && n < w.t / 2 + 100 ? edge + n / 1000 : Infinity;
+        const score = mixed ? touch : n < w.t / 2 + 40 ? n : touch + 40;
+        if (score < bd) { bd = score; best = { w, s, ux, uy, L }; }
+      }
       if (!best) continue;
       const sp = ins.cs.map(q => (q.x - best.w.a.x) * best.ux + (q.y - best.w.a.y) * best.uy), lo = Math.max(0, Math.min(...sp)), hi = Math.min(best.L, Math.max(...sp));
       if (hi - lo < 30) continue;
+      // aynı yere ikinci kez konmuş aynı açıklık (çizimde kopya blok): planda bir kez
+      if (ops.some(o => o.wall === best.w.id && Math.abs(o.d - (lo + hi) / 2) < 10 && Math.abs(o.w - (hi - lo)) < 10)) { ins.used = true; continue; }
       if (ops.some(o => o.wall === best.w.id && Math.abs(o.d - (lo + hi) / 2) < (o.w + hi - lo) / 2)) continue;
       ins.used = true;
       ops.push(openingOf(best.w, lo, hi, { kind: ins.kind, ins, arcs: arcs.filter(a => a.p.ix >= ins.from && a.p.ix < ins.to) }));
@@ -3204,7 +3237,7 @@ function dxfPairWalls(segs, o = {}) {
       const m2 = { x: (s2.a.x + s2.b.x) / 2, y: (s2.a.y + s2.b.y) / 2 }, d = Math.abs(-(m2.x - s1.a.x) * s1.uy + (m2.y - s1.a.y) * s1.ux);
       if (d < tmin || d > tmax) continue;
       const t2a = (s2.a.x - s1.a.x) * s1.ux + (s2.a.y - s1.a.y) * s1.uy, t2b = (s2.b.x - s1.a.x) * s1.ux + (s2.b.y - s1.a.y) * s1.uy;
-      const lo = Math.max(0, Math.min(t2a, t2b)), hi = Math.min(s1.L, Math.max(t2a, t2b)); if (hi - lo < minLen) continue;
+      const lo = Math.max(0, Math.min(t2a, t2b)), hi = Math.min(s1.L, Math.max(t2a, t2b)); if (hi - lo < Math.max(minLen, d / 2)) continue; // boyunun iki katından kalın duvar olmaz
       cands.push({ s1, s2, d, lo, hi });
     }
   }
@@ -3233,8 +3266,23 @@ function dxfPairWalls(segs, o = {}) {
     for (const [u0, u1] of s.busy) { const nx = []; for (const [a, b] of parts) { if (u1 <= a || u0 >= b) nx.push([a, b]); else { if (u0 > a) nx.push([a, u0]); if (u1 < b) nx.push([u1, b]); } } parts = nx; }
     return parts;
   };
+  // İç içe çift: ince çiftin bir çizgisi, aynı çizgiyle ≤ 30 cm'lik daha geniş bir çift kuran iki yüzün arasında kalıyorsa
+  // (duvarın içine çizilmiş pencere girintisi / sıva çizgisi) duvar değildir; dış yüzler duvarı kurar
+  const bySeg = new Map(); for (const c of cands) for (const s of [c.s1, c.s2]) { if (!bySeg.has(s)) bySeg.set(s, []); bySeg.get(s).push(c); }
+  const span = (c, sh) => { const pr = t => (c.s1.a.x + c.s1.ux * t - sh.a.x) * sh.ux + (c.s1.a.y + c.s1.uy * t - sh.a.y) * sh.uy, u0 = pr(c.lo), u1 = pr(c.hi); return [Math.min(u0, u1), Math.max(u0, u1)]; };
+  const nested = c => {
+    for (const sh of [c.s1, c.s2]) {
+      const other = sh === c.s1 ? c.s2 : c.s1, nOf = s => -((s.a.x + s.b.x) / 2 - sh.a.x) * sh.uy + ((s.a.y + s.b.y) / 2 - sh.a.y) * sh.ux, no = nOf(other);
+      for (const c2 of bySeg.get(sh)) {
+        if (c2 === c || c2.d <= c.d + 1 || c2.d > 30) continue;
+        const nf = nOf(c2.s1 === sh ? c2.s2 : c2.s1); if (!(no * nf > 0 && Math.abs(no) < Math.abs(nf) - 0.5)) continue;
+        const [a0, a1] = span(c, sh), [b0, b1] = span(c2, sh); if (Math.min(a1, b1) - Math.max(a0, b0) >= (a1 - a0) * 0.8) return true;
+      }
+    }
+    return false;
+  };
   for (const c of cands) {
-    if (isCap(c.s1) || isCap(c.s2)) continue;
+    if (isCap(c.s1) || isCap(c.s2) || nested(c)) continue;
     const { s1, s2 } = c, P1 = t => ({ x: s1.a.x + s1.ux * t, y: s1.a.y + s1.uy * t });
     const to2 = t => { const p = P1(t); return (p.x - s2.a.x) * s2.ux + (p.y - s2.a.y) * s2.uy; };
     for (const [a, b] of free(s1, c.lo, c.hi)) {
@@ -3249,6 +3297,13 @@ function dxfPairWalls(segs, o = {}) {
       }
     }
   }
+  // daha kalın paralel bir duvarın gövdesinin tamamen içinde kalan ince duvar (pencere girintisi, sıva çizgisi) onun parçasıdır
+  const inside = (w, W) => {
+    const L = Math.hypot(W.b.x - W.a.x, W.b.y - W.a.y) || 1, ux = (W.b.x - W.a.x) / L, uy = (W.b.y - W.a.y) / L;
+    if (Math.abs(ux * (w.b.y - w.a.y) - uy * (w.b.x - w.a.x)) > 0.03 * (Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1)) return false;
+    return [w.a, w.b].every(q => { const s = (q.x - W.a.x) * ux + (q.y - W.a.y) * uy, n = Math.abs(-(q.x - W.a.x) * uy + (q.y - W.a.y) * ux); return s > -1 && s < L + 1 && n + w.t / 2 <= W.t / 2 + 1; });
+  };
+  if (out.length < 4000) for (let i = out.length - 1; i >= 0; i--) if (out.some(W => W !== out[i] && W.t > out[i].t + 1 && inside(out[i], W))) out.splice(i, 1);
   // tamamen eşleşen kaynak nesneler "kullanıldı": bir çokgenin ya da çizginin uzunluğunun ≥ %80'i duvar olduysa
   const cover = new Map();
   for (const s of segs) { if (!s.L) continue; const e = cover.get(s.src) || { L: 0, u: 0 }; e.L += s.L; for (const [a, b] of s.busy) e.u += b - a; cover.set(s.src, e); }
