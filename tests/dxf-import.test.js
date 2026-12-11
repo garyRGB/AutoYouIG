@@ -447,3 +447,48 @@ test('17: a wall ending in a thicker column (axes offset) stays straight and sti
   assert.ok(left.a.x === left.b.x && col.a.x === col.b.x, 'no slanted walls: ' + JSON.stringify([left, col]));
   assert.equal(api.ifcRooms(walls).length, 1);
 });
+
+/* Gary plans: a 400 × 300 room (12 cm walls on 原有隔間牆結構) with outlines on 新作傢俱 and beams on 樑 */
+const GW = '原有隔間牆結構', GC = '新作傢俱', GB = '樑';
+const gLayers = [[0, 'LAYER', 2, GW, 70, 0, 62, 8], [0, 'LAYER', 2, GC, 70, 0, 62, 30], [0, 'LAYER', 2, GB, 70, 0, 62, 8]];
+const gPl = (layer, pts, closed = true) => [0, 'LWPOLYLINE', 8, layer, 90, pts.length, 70, closed ? 1 : 0, ...pts.flatMap(([x, y]) => [10, x, 20, y])];
+const gLn = (layer, x0, y0, x1, y1) => [0, 'LINE', 8, layer, 10, x0, 20, y0, 11, x1, 21, y1];
+const gRoom = () => [gPl(GW, [[0, 0], [400, 0], [400, 300], [0, 300]]), gPl(GW, [[12, 12], [388, 12], [388, 288], [12, 288]])];
+const gBox = (x0, y0, x1, y1) => gPl(GC, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+
+test('18: Gary plan: 新作傢俱 stays 2D lines (furniture is placed in the web app, not taken from CAD), X or not', () => {
+  const ents = [
+    ...gRoom(),
+    gBox(12, 50, 72, 250), gLn(GC, 12, 50, 72, 250), gLn(GC, 72, 50, 12, 250),   // X
+    gBox(300, 200, 388, 260), gLn(GC, 300, 200, 388, 260),                        // one diagonal
+    gBox(150, 12, 200, 60),                                                       // no diagonal
+  ];
+  const { project, stats } = api.dxfToProject(dxf(ents, { layers: gLayers, header: [9, '$INSUNITS', 70, 5] }), { uid: makeUid(), catalog: miniCatalog });
+  const f = project.floors[0], name = new Map(project.layers.map(l => [l.id, l.name]));
+  assert.equal(f.furn.length, 0);
+  assert.equal(stats.beams, 0);
+  const cabDrafts = f.drafts.filter(d => name.get(d.layer) === GC);
+  assert.equal(cabDrafts.filter(d => d.closed).length, 3);
+  assert.equal(cabDrafts.length, 6, 'three outlines and three diagonals');
+});
+
+test('19: Gary plan: 樑 line pairs become ceiling beams (joined across the crossing); a closed rectangle is one beam, other shapes stay 2D', () => {
+  const ents = [
+    ...gRoom(),
+    // two crossing 25 cm beams drawn as four L-shaped edge lines (how they are drawn around the crossing)
+    gPl(GB, [[12, 140], [190, 140], [190, 12]], false), gPl(GB, [[215, 12], [215, 140], [388, 140]], false),
+    gPl(GB, [[12, 165], [190, 165], [190, 288]], false), gPl(GB, [[215, 288], [215, 165], [388, 165]], false),
+    gPl(GB, [[300, 200], [330, 200], [330, 288], [300, 288]]),                          // a 30 cm beam drawn as a rectangle
+    gPl(GB, [[20, 200], [60, 200], [60, 260], [40, 260], [40, 240], [20, 240]]),     // L shape: not a beam we can read
+  ];
+  const { project, stats } = api.dxfToProject(dxf(ents, { layers: gLayers }), { uid: makeUid(), catalog: miniCatalog });
+  const f = project.floors[0], name = new Map(project.layers.map(l => [l.id, l.name]));
+  assert.equal(stats.beams, 3);
+  const beams = f.furn.filter(o => o.type === 'beam');
+  assert.equal(beams.length, 3);
+  assert.deepEqual(beams.map(b => [b.w, b.d]).sort((a, b) => b[0] - a[0]), [[376, 25], [276, 25], [88, 30]]);
+  assert.ok(beams.every(b => b.mount === 'ceil' && b.h === 50 && b.elev === project.wallH - 50 && name.get(b.layer) === GB), JSON.stringify(beams));
+  // beams never become walls, and only the L shape is left as a 2D line
+  assert.equal(f.walls.length, 4);
+  assert.deepEqual(f.drafts.filter(d => name.get(d.layer) === GB).map(d => d.pts.length), [6]);
+});

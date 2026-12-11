@@ -321,3 +321,34 @@ test('10: app wiring: ⬇ menu button, commands, visible / printable layers only
   assert.match(src, /arc: draftArc/);
   assert.match(src, /toast\(msg, !all && P\.floors\.length > 1/);
 });
+
+test('11: Gary beams and a wardrobe placed in the web app: the wardrobe goes to CAD with its X, the beam comes back', () => {
+  const GW = '原有隔間牆結構', GB = '樑', out = [];
+  const g = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
+  const pl = (layer, pts, closed = true) => g(0, 'LWPOLYLINE', 8, layer, 90, pts.length, 70, closed ? 1 : 0, ...pts.flatMap(([x, y]) => [10, x, 20, y]));
+  g(0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 5, 0, 'ENDSEC', 0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2);
+  for (const n of [GW, GB]) g(0, 'LAYER', 2, n, 70, 0, 62, 7);
+  g(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  pl(GW, [[0, 0], [400, 0], [400, 300], [0, 300]]); pl(GW, [[12, 12], [388, 12], [388, 288], [12, 288]]);
+  pl(GB, [[12, 140], [388, 140]], false); pl(GB, [[12, 165], [388, 165]], false);
+  g(0, 'ENDSEC', 0, 'EOF');
+  const gcat = Object.assign({}, cat, {
+    sysWard: { id: 'sysWard', name: 'Sistem Gardırop', en: 'System Wardrobe', w: 90, d: 60, h: 240, k: 'rect' },
+    beam: { id: 'beam', name: 'Kiriş', en: 'Beam', w: 300, d: 25, h: 50, k: 'rect' },
+  });
+  const imp = text => { let n = 0; return api.dxfToProject(text, { uid: () => 'g' + (++n), L: (a, b) => b, catalog: gcat }); };
+  const a = imp(out.join('\n')), f = a.project.floors[0];
+  assert.equal(a.stats.beams, 1);
+  // the wardrobe is placed in the web app (CAD furniture lines are not turned into parts)
+  f.furn.push({ id: 'w1', type: 'sysWard', name: 'System Wardrobe', icon: '', k: 'rect', w: 90, d: 60, h: 240, color: '#ffffff', x: 50, y: 100, rot: 90, label: '' });
+  const { text } = api.dxfFromPlan(a.project, [f], { units: f.cadUnits, geo, catName: o => gcat[o.type] && gcat[o.type].en });
+  // the wardrobe's block holds its outline and the two diagonals of the X
+  const p = pairs(text), blk = p.findIndex((q, i) => q[0] === 0 && q[1] === 'BLOCK' && p.slice(i + 1, i + 12).some(r => r[0] === 2 && /^FP_sysWard_/.test(r[1])));
+  assert.ok(blk > 0, 'wardrobe block');
+  let end = blk; while (!(p[end][0] === 0 && p[end][1] === 'ENDBLK')) end++;
+  const kinds = p.slice(blk + 1, end).filter(q => q[0] === 0).map(q => q[1]);
+  assert.equal(kinds.length, 3, 'outline + two diagonals: ' + kinds.join(', '));
+  const b = imp(text), fb = b.project.floors[0];
+  const pick = (fl, t) => fl.furn.filter(o => o.type === t).map(o => [o.w, o.d, o.rot]);
+  assert.deepEqual(pick(fb, 'beam'), pick(f, 'beam'));
+});
