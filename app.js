@@ -101,6 +101,7 @@ const CAT_DEFS = [
   ['crib', 1, 'Bebek Yatağı', 70, 130, 90, '🍼', 'rect', '#fbcfe8', 'Crib'],
   ['night', 1, 'Komodin', 45, 40, 50, '▫', 'rect', '#d6b88f', 'Nightstand'],
   ['wardrobe', 1, 'Gardrop', 200, 60, 220, '🚪', 'rect', '#b08968', 'Wardrobe'],
+  ['sysWard', 1, 'Sistem Gardırop', 90, 60, 240, '🚪', 'rect', '#b08968', 'System Wardrobe'],
   ['dresser', 1, 'Şifonyer', 120, 45, 90, '🗄️', 'rect', '#b08968', 'Dresser'],
   ['vanity', 1, 'Makyaj Masası', 100, 45, 75, '🪞', 'rect', '#d6b88f', 'Vanity Table'],
   ['fridge', 2, 'Buzdolabı', 70, 70, 180, '🧊', 'rect', '#cbd5e1', 'Refrigerator'],
@@ -131,6 +132,7 @@ const CAT_DEFS = [
   ['roof', 5, 'Çatı', 1000, 800, 251, '🏠', 'roof', '#b45309', 'Roof'],
   ['column', 5, 'Kolon', 40, 40, 270, '', 'round', '#64748b', 'Round Column'],
   ['colSq', 5, 'Kare Kolon', 40, 40, 270, '', 'rect', '#64748b', 'Square Column'],
+  ['beam', 5, 'Kiriş', 300, 25, 50, '', 'rect', '#94a3b8', 'Beam'],
   ['car', 5, 'Araba', 180, 450, 150, '🚗', 'rect', '#fca5a5', 'Car'],
   ['table_o', 5, 'Bahçe Masası', 120, 80, 75, '⛱️', 'rect', '#d6b88f', 'Patio Table'],
   ['tree', 5, 'Ağaç', 200, 200, 400, '🌳', 'round', '#86efac', 'Tree'],
@@ -3236,7 +3238,7 @@ function furnCadSvg(f, hw, hd, sk) {
   if (t === 'wardrobe' || t === 'dresser' || t === 'cabU') return `<line x1="${-hw}" y1="0" x2="${hw}" y2="0" stroke="${sk}" stroke-width="0.9" stroke-dasharray="4 3" pointer-events="none"/><line x1="${-hw}" y1="${-hd}" x2="${hw}" y2="${hd}" stroke="${sk}" stroke-opacity="0.45" stroke-width="0.9" pointer-events="none"/>`;
   if (t === 'deskPC') return deskPCPlan(f).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" ${at}/>`).join('');
   if (t === 'chair' || t === 'ochair') return `<line x1="${-hw * 0.72}" y1="${-hd + 6}" x2="${hw * 0.72}" y2="${-hd + 6}" stroke="${sk}" stroke-width="1.3" pointer-events="none"/>`;
-  if (t === 'colSq') return `<line x1="${-hw}" y1="${-hd}" x2="${hw}" y2="${hd}" ${at}/><line x1="${hw}" y1="${-hd}" x2="${-hw}" y2="${hd}" ${at}/>`;
+  if (t === 'colSq' || t === 'sysWard') return `<line x1="${-hw}" y1="${-hd}" x2="${hw}" y2="${hd}" ${at}/><line x1="${hw}" y1="${-hd}" x2="${-hw}" y2="${hd}" ${at}/>`;
   if (t === 'column') return `<line x1="${-hw * 0.7}" y1="${-hd * 0.7}" x2="${hw * 0.7}" y2="${hd * 0.7}" ${at}/><line x1="${hw * 0.7}" y1="${-hd * 0.7}" x2="${-hw * 0.7}" y2="${hd * 0.7}" ${at}/>`;
   if (t === 'plant' || t === 'tree') {
     const r = Math.min(hw, hd);
@@ -5452,6 +5454,13 @@ const DXF_RX_WIN = /^(window|windows|win|pencere[a-z0-9çğıöşü]*|fenetre|fe
 const DXF_GARY_WALLS = new Set(['原有隔間牆結構', '新作隔間牆']);
 const DXF_GARY_OPENINGS = '門組窗戶';
 const DXF_GARY_FURN = new Set(['新作傢俱', '原有傢俱', '活動家具', '廚具設備', '衛浴設備', '電器']);
+// Gary planı: 新作傢俱 katmanında çapraz (X) çizili kapalı dikdörtgen = boy dolap (sistem / ahşap); 樑 katmanında paralel çizgi
+// çifti ya da kapalı dikdörtgen = kiriş (tavana asılı kutu). Tek çaprazlı / çaprazsız dikdörtgen yüksekliği belli olmadığından 2B kalır.
+const DXF_GARY_CAB = '新作傢俱';
+const DXF_GARY_BEAM = '樑';
+const DXF_GARY_CAB_DEF = { id: 'sysWard', name: 'Sistem Gardırop', en: 'System Wardrobe', icon: '🚪', k: 'rect', h: 240 };
+const DXF_GARY_BEAM_DEF = { id: 'beam', name: 'Kiriş', en: 'Beam', icon: '', k: 'rect', h: 50 };
+const DXF_BEAM_T = [10, 120];  // kiriş sayılan çizgi çifti aralığı (cm)
 const DXF_PLAN_WALL = /^FP_WALL_([0-9A-F]+)_(\d+)_(\d+)_(\d+)_(solid|curtain)$/i;
 const DXF_PLAN_OPENING = /^FP_OPEN_([0-9A-F]+)_([0-9A-F]+)_(door|double|slide|arch|window)_(\d+)_(\d+)_(\d+)_([01])_([01])$/i;
 function dxfGaryCatalog(name) {
@@ -5609,7 +5618,7 @@ function dxfToProject(text, opts = {}) {
   if (/^AC1\d{3}/.test(text)) throw new Error(tr('Bu bir DWG dosyası: CAD programında “Farklı kaydet → DXF” ile kaydedin', 'This is a DWG file: save it as DXF in your CAD program (Save As → DXF)'));
   const recs = dxfRecords(text);
   if (!recs.some(r => r.type === 'SECTION')) throw new Error(tr('Geçerli bir DXF dosyası değil', 'Not a valid DXF file'));
-  const stats = { version: '', units: '', unitsGuessed: false, unitsHeader: '', layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
+  const stats = { version: '', units: '', unitsGuessed: false, unitsHeader: '', layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, cabinets: 0, cabPending: 0, beams: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
   const skipT = t => { stats.skipped++; stats.skippedTypes[t] = (stats.skippedTypes[t] || 0) + 1; };
   // --- bölümler
   const sec = {}; let cur = null;
@@ -6124,6 +6133,66 @@ function dxfToProject(text, opts = {}) {
     furn.push(withLayer({ id: uid(), type: def.id, name: tr(def.name, def.en || def.name), icon: def.icon, k: def.k, w: Math.max(5, r1(w)), d: Math.max(5, r1(d)), h: def.h, color: sourceColor || (garyPlan ? '#ffffff' : def.color), x: ins.c.x, y: ins.c.y, rot: r1(((rot % 360) + 360) % 360), label: '' }, ins.st));
     ins.used = true; for (let k = ins.from; k < ins.to; k++) used.add(prims[k]);
   }
+  // --- Gary: dolaplar (新作傢俱, X çaprazlı dikdörtgen) ve kirişler (樑)
+  if (garyPlan) {
+    const segDist = (q, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2)); return Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t); };
+    const wallGap = q => { let m = Infinity; for (const w of walls) m = Math.min(m, segDist(q, w.a, w.b) - (w.t || 0) / 2); return m; };
+    const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 1;
+    // dikdörtgen: 4 köşe, dik açılar → { c, L, S, ang (uzun kenarın yönü, °), corners }
+    const rectOf = pts => {
+      if (pts.length !== 4) return null;
+      for (let i = 0; i < 4; i++) { const a = pts[i], b = pts[(i + 1) % 4], c = pts[(i + 2) % 4], ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy); if (lu < 5 || lv < 5 || Math.abs(ux * vx + uy * vy) > 0.02 * lu * lv) return null; }
+      const e0 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), e1 = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+      const [p, q] = e0 >= e1 ? [pts[0], pts[1]] : [pts[1], pts[2]];
+      return { c: { x: (pts[0].x + pts[2].x) / 2, y: (pts[0].y + pts[2].y) / 2 }, L: Math.max(e0, e1), S: Math.min(e0, e1), ang: Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI };
+    };
+    // arka yüz (yerel −Y) duvara yakın olan uzun kenar olsun: kapaklar odaya bakar
+    const facing = (c, ang, d) => {
+      const r = ang * Math.PI / 180, back = a => ({ x: c.x + d / 2 * Math.sin(a), y: c.y - d / 2 * Math.cos(a) });
+      return walls.length && wallGap(back(r + Math.PI)) < wallGap(back(r)) ? ang + 180 : ang;
+    };
+    const norm = a => r1(((a % 360) + 360) % 360);
+    // dolaplar
+    const cabDef = (cat && cat[DXF_GARY_CAB_DEF.id]) || DXF_GARY_CAB_DEF;
+    const cabRects = [], cabLines = [];
+    for (const p of prims) {
+      if (used.has(p) || p.t !== 'pl' || p.st.layer !== DXF_GARY_CAB || p.wd) continue;
+      const pts = p.pts.map(P2);
+      if (p.closed) { const r = rectOf(pts); if (r) cabRects.push({ p, pts, r }); }
+      else if (pts.length === 2) cabLines.push({ p, a: pts[0], b: pts[1] });
+    }
+    for (const cr of cabRects) {
+      const hit = [];
+      for (const [i, j] of [[0, 2], [1, 3]]) {
+        const m = cabLines.find(l => !l.taken && !hit.includes(l) && ((near(l.a, cr.pts[i]) && near(l.b, cr.pts[j])) || (near(l.a, cr.pts[j]) && near(l.b, cr.pts[i]))));
+        if (m) hit.push(m);
+      }
+      if (hit.length < 2) { stats.cabPending++; continue; }
+      const { c, L, S, ang } = cr.r;
+      furn.push(withLayer({ id: uid(), type: cabDef.id, name: tr(cabDef.name, cabDef.en || cabDef.name), icon: cabDef.icon, k: cabDef.k, w: r1(L), d: r1(S), h: DXF_GARY_CAB_DEF.h, color: '#ffffff', x: r1(c.x), y: r1(c.y), rot: norm(facing(c, ang, S)), label: '' }, cr.p.st));
+      used.add(cr.p); for (const l of hit) { l.taken = true; used.add(l.p); }
+      stats.cabinets++;
+    }
+    // kirişler: kapalı dikdörtgen olduğu gibi; açık çizgiler paralel çift → eksen + genişlik (kesişimdeki boşluk kapanır)
+    const beamDef = (cat && cat[DXF_GARY_BEAM_DEF.id]) || DXF_GARY_BEAM_DEF;
+    const beam = (c, L, S, ang, st) => {
+      furn.push(withLayer({ id: uid(), type: beamDef.id, name: tr(beamDef.name, beamDef.en || beamDef.name), icon: beamDef.icon, k: beamDef.k, w: r1(L), d: r1(S), h: DXF_GARY_BEAM_DEF.h, color: '#ffffff', x: r1(c.x), y: r1(c.y), rot: norm(ang), label: '', mount: 'ceil' }, st));
+      stats.beams++;
+    };
+    const bsegs = [];
+    for (const p of prims) {
+      if (used.has(p) || p.t !== 'pl' || p.st.layer !== DXF_GARY_BEAM || p.wd) continue;
+      const pts = p.pts.map(P2);
+      if (p.closed) { const r = rectOf(pts); if (r && r.S >= DXF_BEAM_T[0] && r.S <= DXF_BEAM_T[1]) { beam(r.c, r.L, r.S, r.ang, p.st); used.add(p); } continue; }
+      for (let i = 0; i + 1 < pts.length; i++) if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) >= 5) bsegs.push({ a: pts[i], b: pts[i + 1], src: p });
+    }
+    if (bsegs.length) {
+      const pw = dxfPairWalls(bsegs, { tmin: DXF_BEAM_T[0], tmax: DXF_BEAM_T[1] });
+      const axes = dxfMergeWalls(pw.walls.map(w => ({ a: w.a, b: w.b, t: w.t, st: w.src.st })), { gap: DXF_WALL_GAP }).walls;
+      for (const w of axes) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L >= 20) beam({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, L, w.t, Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x) * 180 / Math.PI, w.st); }
+      for (const s of pw.used) used.add(s.src);
+    }
+  }
   // --- odalar
   const rooms = [], texts = [], dims = [], drafts = [], groups = [];
   const inPoly = (q, poly) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A.y > q.y) !== (B.y > q.y) && q.x < (B.x - A.x) * (q.y - A.y) / (B.y - A.y) + A.x) c = !c; } return c; };
@@ -6217,6 +6286,7 @@ function dxfToProject(text, opts = {}) {
   // --- proje
   const ts = walls.map(w => w.t).sort((a, b) => a - b), wallT = ts.length ? Math.max(5, Math.round(ts[ts.length >> 1])) : 20, wallH = 270;
   for (let i = 0; i < estimatedWalls; i++) walls[i].h = wallH;
+  for (const o of furn) if (o.mount === 'ceil') o.elev = Math.max(0, Math.round(wallH - o.h)); // kiriş: tavana asılı
   const usedLayers = new Set(); for (const arr of [walls, ops, drafts, keepTexts, dims, rooms, furn]) for (const o of arr) if (o.layer) usedLayers.add(o.layer);
   const layersOut = outLayers.filter(l => l.id === '0' || usedLayers.has(l.id));
   Object.assign(stats, { layers: layersOut.length, drafts: drafts.length, texts: keepTexts.length, dims: dims.length, walls: walls.length, ops: ops.length, rooms: rooms.length, furn: furn.length });
@@ -6696,6 +6766,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
         else {
           bw.pline('0', [L(-hw, -hd), L(hw, -hd), L(hw, hd), L(-hw, hd)], true);
           if (o.k === 'stairs' && geo.steps) for (const st of geo.steps(o) || []) if (st.length > 2) bw.pline('0', st.map(q => L(q.x, q.y)), true);
+          if (o.type === 'sysWard') { bw.pline('0', [L(-hw, -hd), L(hw, hd)], false); bw.pline('0', [L(hw, -hd), L(-hw, hd)], false); } // boy dolap: CAD'deki X (geri okununca yine dolap)
         }
       }
       msW.insert(ly, b.name, T(o), -(+o.rot || 0), st);
@@ -8014,7 +8085,7 @@ function mkOp(def, wall, d) {
   }
   return o;
 }
-function mkFurn(def, x, y, rot = 0) { const o = { id: uid(), type: def.id, name: itemName(def), icon: def.icon, k: def.k, w: def.w, d: def.d, h: def.h, color: def.color, x, y, rot, label: '' }; if (def.k === 'poly' && def.pts) o.pts = JSON.parse(JSON.stringify(def.pts)); if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } if (def.extra) for (const k in def.extra) if (k !== 'pts') o[k] = JSON.parse(JSON.stringify(def.extra[k])); if (o.elev == null && CAT_ELEV[def.id]) o.elev = CAT_ELEV[def.id]; if (o.elev == null && LIGHT_DEFS[def.id] && LIGHT_DEFS[def.id].mount === 'ceil') { o.mount = 'ceil'; o.elev = ceilElev(o, curFloorH()); } if (o.k === 'roof' && !Array.isArray(o.faces)) roofDefaults(o); cleanParts(o); return o; }
+function mkFurn(def, x, y, rot = 0) { const o = { id: uid(), type: def.id, name: itemName(def), icon: def.icon, k: def.k, w: def.w, d: def.d, h: def.h, color: def.color, x, y, rot, label: '' }; if (def.k === 'poly' && def.pts) o.pts = JSON.parse(JSON.stringify(def.pts)); if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } if (def.extra) for (const k in def.extra) if (k !== 'pts') o[k] = JSON.parse(JSON.stringify(def.extra[k])); if (o.elev == null && CAT_ELEV[def.id]) o.elev = CAT_ELEV[def.id]; if (o.elev == null && (def.id === 'beam' /* kiriş: tavana asılı */ || LIGHT_DEFS[def.id] && LIGHT_DEFS[def.id].mount === 'ceil')) { o.mount = 'ceil'; o.elev = ceilElev(o, curFloorH()); } if (o.k === 'roof' && !Array.isArray(o.faces)) roofDefaults(o); cleanParts(o); return o; }
 // yeni parametrik çatı (#115): beşik, 30°, kiremit; duvarların üstünde (kat yüksekliği); hazır ayarın kendi alanları korunur
 // çatıyı bu kattaki dolu duvarların dış hattına oturt (#115): çatının kendi açısında sınır kutusu (duvar kalınlığı dahil), yükseklik = en yüksek duvar üstü
 function roofFitWalls(o, f = F(), dz = 0) {
@@ -21702,7 +21773,7 @@ const SURF_TILE = { wood: 80, fabric: 14, leather: 30, metal: 50, stone: 50, mar
 // katalog modeli stüdyoda parçalara çevrilirken (furnModelParts) iç türler en yakın parça malzemesine (p.mat) düşer
 const SURF_PART = { wood: 'wood', bark: 'wood', fabric: 'fabric', rug: 'fabric', leather: 'leather', metal: 'metal', chrome: 'chrome', ceramic: 'ceramic', tile: 'ceramic', stone: 'stone', brick: 'stone', rubble: 'stone', marble: 'marble', glass: 'glass', water: 'glass', plastic: 'plastic', paint: 'gloss', rubber: 'rubber', foliage: 'foliage' };
 // katalog öğesinin varsayılan yüzeyi: furn3D'de etiketsiz dizgi renkler bu türü alır (kulplar, cam, kitaplar ayrıca etiketli / sayısal)
-const FURN_SURF = { wardrobe: 'wood', dresser: 'wood', night: 'wood', shelf: 'wood', bookcase: 'wood', cabU: 'wood', tv: 'wood', tvw: 'plastic', shelfW: 'wood', art: 'wood', wmirror: 'wood', tableR: 'wood', ac: 'plastic', printer: 'plastic' };
+const FURN_SURF = { wardrobe: 'wood', sysWard: 'wood', dresser: 'wood', night: 'wood', shelf: 'wood', bookcase: 'wood', cabU: 'wood', tv: 'wood', tvw: 'plastic', shelfW: 'wood', art: 'wood', wmirror: 'wood', tableR: 'wood', ac: 'plastic', printer: 'plastic' };
 const sf = (kind, c) => ({ fk: kind, c });                          // etiketli renk: box / cyl / sph renk yerine bunu da alır
 const surfOf = c => c && typeof c === 'object' && c.fk ? c : null;
 // doku tekrar boyu (cm) [u, v]: yerleşik tür ya da proje dokusu (tex:<id>, P.textures w × h); dokusuz tür → null
@@ -22191,7 +22262,7 @@ function furn3D(g, o, C) {
       }
       break;
     }
-    case 'wardrobe': {
+    case 'wardrobe': case 'sysWard': {
       bb(w, h * 0.96, d, sh(-0.06), 0, h * 0.02, 0, 0, ed);
       bb(w * 0.94, h * 0.06, d * 0.96, sh(-0.22), 0, 0, 0);
       const dw = w * 0.47;
@@ -23955,12 +24026,16 @@ function importDxfText(text, fileName = '', units = null, same = false) {
   loadProject(project);
   closeModal();
   const un = stats.units + (stats.unitsHeader ? L(`, tahmin; dosya başlığında ${stats.unitsHeader}`, `, guessed; the file header says ${stats.unitsHeader}`) : stats.unitsGuessed ? L(' (tahmin)', ' (guessed)') : '');
-  const msg = L(`DXF içe aktarıldı (${un}): ${stats.walls} duvar, ${stats.ops} kapı/pencere, ${stats.rooms} oda, ${stats.furn} mobilya, ${stats.drafts} çizim, ${stats.texts} metin, ${stats.dims} ölçü, ${stats.layers} katman`,
+  // dosya başlığındaki birim çizime uymadıysa önce bu söylenir ve bildirim uzun kalır: yanlış birim her ölçüyü 10 kat bozar
+  const unitWarn = stats.unitsHeader ? L(`⚠ Birim ${stats.units} olarak okundu: dosya başlığı ${stats.unitsHeader} diyor ama çizim ölçüsü uymuyor. Yanlışsa "Birim…" ile değiştirin. `, `⚠ Read as ${stats.units}: the file header says ${stats.unitsHeader}, but the drawing size does not fit it. If this is wrong, change it with "Units…". `) : '';
+  const msg = unitWarn + L(`DXF içe aktarıldı (${un}): ${stats.walls} duvar, ${stats.ops} kapı/pencere, ${stats.rooms} oda, ${stats.furn} mobilya, ${stats.drafts} çizim, ${stats.texts} metin, ${stats.dims} ölçü, ${stats.layers} katman`,
     `DXF imported (${un}): ${stats.walls} walls, ${stats.ops} doors/windows, ${stats.rooms} rooms, ${stats.furn} furniture, ${stats.drafts} drafting, ${stats.texts} texts, ${stats.dims} dimensions, ${stats.layers} layers`)
+    + (stats.cabinets || stats.beams ? L(` · ${stats.cabinets} dolap, ${stats.beams} kiriş`, ` · ${stats.cabinets} cabinet(s), ${stats.beams} beam(s)`) : '')
+    + (stats.cabPending ? L(` · ${stats.cabPending} dolap çizgisi 2B kaldı (yüksekliği belli değil)`, ` · ${stats.cabPending} cabinet outline(s) kept as 2D (height unknown)`) : '')
     + (!stats.walls && stats.drafts ? L(' · duvar katmanı bulunamadı: Proje ▸ Çizim katmanları ▸ 🧱 ile bir katmanın çizgilerini duvara çevirin', ' · no wall layer found: Project ▸ Drawing layers ▸ 🧱 turns a layer’s lines into walls') : '')
     + (stats.truncated ? L(` · ${stats.truncated} nesne sınırı aştı`, ` · ${stats.truncated} object(s) over the limit`) : '')
     + (stats.skipped ? L(` · ${stats.skipped} öğe atlandı`, ` · ${stats.skipped} item(s) skipped`) : '');
-  toast(msg, { label: L('Birim…', 'Units…'), fn: () => {
+  toast(msg, { label: L('Birim…', 'Units…'), ms: unitWarn ? 30000 : undefined, fn: () => {
     askText(L('Çizim birimi', 'Drawing unit'), stats.units, { msg: 'mm, cm, m, in, ft', list: DXF_UNIT_CHOICES, validate: u => (DXF_UNIT_CHOICES.includes(String(u).trim().toLowerCase()) ? '' : L('Bilinmeyen birim', 'Unknown unit')) }).then(u => {
       const v = u && u.trim().toLowerCase(); if (v) importDxfText(text, fileName, v, true);
     });

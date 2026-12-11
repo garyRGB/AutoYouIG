@@ -56,6 +56,7 @@ const CATALOG = [
   { id: 'crib', cat: 1, name: 'Bebek Yatağı', en: 'Crib', w: 70, d: 130, h: 90, icon: '🍼', k: 'rect', color: '#fbcfe8' },
   { id: 'night', cat: 1, name: 'Komodin', en: 'Nightstand', w: 45, d: 40, h: 50, icon: '▫', k: 'rect', color: '#d6b88f' },
   { id: 'wardrobe', cat: 1, name: 'Gardrop', en: 'Wardrobe', w: 200, d: 60, h: 220, icon: '🚪', k: 'rect', color: '#b08968' },
+  { id: 'sysWard', cat: 1, name: 'Sistem Gardırop', en: 'System Wardrobe', w: 90, d: 60, h: 240, icon: '🚪', k: 'rect', color: '#b08968' },
   { id: 'dresser', cat: 1, name: 'Şifonyer', en: 'Dresser', w: 120, d: 45, h: 90, icon: '🗄️', k: 'rect', color: '#b08968' },
   { id: 'vanity', cat: 1, name: 'Makyaj Masası', en: 'Vanity Table', w: 100, d: 45, h: 75, icon: '🪞', k: 'rect', color: '#d6b88f' },
   { id: 'fridge', cat: 2, name: 'Buzdolabı', en: 'Refrigerator', w: 70, d: 70, h: 180, icon: '🧊', k: 'rect', color: '#cbd5e1' },
@@ -84,6 +85,7 @@ const CATALOG = [
   { id: 'roof', cat: 5, name: 'Çatı', en: 'Roof', w: 1000, d: 800, h: 251, icon: '🏠', k: 'roof', color: '#b45309' },
   { id: 'column', cat: 5, name: 'Kolon', en: 'Round Column', w: 40, d: 40, h: 270, icon: '', k: 'round', color: '#64748b' },
   { id: 'colSq', cat: 5, name: 'Kare Kolon', en: 'Square Column', w: 40, d: 40, h: 270, icon: '', k: 'rect', color: '#64748b' },
+  { id: 'beam', cat: 5, name: 'Kiriş', en: 'Beam', w: 300, d: 25, h: 50, icon: '', k: 'rect', color: '#94a3b8' },
   { id: 'car', cat: 5, name: 'Araba', en: 'Car', w: 180, d: 450, h: 150, icon: '🚗', k: 'rect', color: '#fca5a5' },
   { id: 'table_o', cat: 5, name: 'Bahçe Masası', en: 'Patio Table', w: 120, d: 80, h: 75, icon: '⛱️', k: 'rect', color: '#d6b88f' },
   { id: 'tree', cat: 5, name: 'Ağaç', en: 'Tree', w: 200, d: 200, h: 400, icon: '🌳', k: 'round', color: '#86efac' },
@@ -2421,6 +2423,13 @@ const DXF_RX_WIN = /^(window|windows|win|pencere[a-z0-9çğıöşü]*|fenetre|fe
 const DXF_GARY_WALLS = new Set(['原有隔間牆結構', '新作隔間牆']);
 const DXF_GARY_OPENINGS = '門組窗戶';
 const DXF_GARY_FURN = new Set(['新作傢俱', '原有傢俱', '活動家具', '廚具設備', '衛浴設備', '電器']);
+// Gary planı: 新作傢俱 katmanında çapraz (X) çizili kapalı dikdörtgen = boy dolap (sistem / ahşap); 樑 katmanında paralel çizgi
+// çifti ya da kapalı dikdörtgen = kiriş (tavana asılı kutu). Tek çaprazlı / çaprazsız dikdörtgen yüksekliği belli olmadığından 2B kalır.
+const DXF_GARY_CAB = '新作傢俱';
+const DXF_GARY_BEAM = '樑';
+const DXF_GARY_CAB_DEF = { id: 'sysWard', name: 'Sistem Gardırop', en: 'System Wardrobe', icon: '🚪', k: 'rect', h: 240 };
+const DXF_GARY_BEAM_DEF = { id: 'beam', name: 'Kiriş', en: 'Beam', icon: '', k: 'rect', h: 50 };
+const DXF_BEAM_T = [10, 120];  // kiriş sayılan çizgi çifti aralığı (cm)
 const DXF_PLAN_WALL = /^FP_WALL_([0-9A-F]+)_(\d+)_(\d+)_(\d+)_(solid|curtain)$/i;
 const DXF_PLAN_OPENING = /^FP_OPEN_([0-9A-F]+)_([0-9A-F]+)_(door|double|slide|arch|window)_(\d+)_(\d+)_(\d+)_([01])_([01])$/i;
 function dxfGaryCatalog(name) {
@@ -2578,7 +2587,7 @@ function dxfToProject(text, opts = {}) {
   if (/^AC1\d{3}/.test(text)) throw new Error(tr('Bu bir DWG dosyası: CAD programında “Farklı kaydet → DXF” ile kaydedin', 'This is a DWG file: save it as DXF in your CAD program (Save As → DXF)'));
   const recs = dxfRecords(text);
   if (!recs.some(r => r.type === 'SECTION')) throw new Error(tr('Geçerli bir DXF dosyası değil', 'Not a valid DXF file'));
-  const stats = { version: '', units: '', unitsGuessed: false, unitsHeader: '', layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
+  const stats = { version: '', units: '', unitsGuessed: false, unitsHeader: '', layers: 0, drafts: 0, texts: 0, dims: 0, walls: 0, ops: 0, rooms: 0, furn: 0, cabinets: 0, cabPending: 0, beams: 0, blocks: 0, inserts: 0, skipped: 0, skippedTypes: {}, truncated: 0, xrefs: 0 };
   const skipT = t => { stats.skipped++; stats.skippedTypes[t] = (stats.skippedTypes[t] || 0) + 1; };
   // --- bölümler
   const sec = {}; let cur = null;
@@ -3093,6 +3102,66 @@ function dxfToProject(text, opts = {}) {
     furn.push(withLayer({ id: uid(), type: def.id, name: tr(def.name, def.en || def.name), icon: def.icon, k: def.k, w: Math.max(5, r1(w)), d: Math.max(5, r1(d)), h: def.h, color: sourceColor || (garyPlan ? '#ffffff' : def.color), x: ins.c.x, y: ins.c.y, rot: r1(((rot % 360) + 360) % 360), label: '' }, ins.st));
     ins.used = true; for (let k = ins.from; k < ins.to; k++) used.add(prims[k]);
   }
+  // --- Gary: dolaplar (新作傢俱, X çaprazlı dikdörtgen) ve kirişler (樑)
+  if (garyPlan) {
+    const segDist = (q, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2)); return Math.hypot(q.x - a.x - dx * t, q.y - a.y - dy * t); };
+    const wallGap = q => { let m = Infinity; for (const w of walls) m = Math.min(m, segDist(q, w.a, w.b) - (w.t || 0) / 2); return m; };
+    const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 1;
+    // dikdörtgen: 4 köşe, dik açılar → { c, L, S, ang (uzun kenarın yönü, °), corners }
+    const rectOf = pts => {
+      if (pts.length !== 4) return null;
+      for (let i = 0; i < 4; i++) { const a = pts[i], b = pts[(i + 1) % 4], c = pts[(i + 2) % 4], ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y, lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy); if (lu < 5 || lv < 5 || Math.abs(ux * vx + uy * vy) > 0.02 * lu * lv) return null; }
+      const e0 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), e1 = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+      const [p, q] = e0 >= e1 ? [pts[0], pts[1]] : [pts[1], pts[2]];
+      return { c: { x: (pts[0].x + pts[2].x) / 2, y: (pts[0].y + pts[2].y) / 2 }, L: Math.max(e0, e1), S: Math.min(e0, e1), ang: Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI };
+    };
+    // arka yüz (yerel −Y) duvara yakın olan uzun kenar olsun: kapaklar odaya bakar
+    const facing = (c, ang, d) => {
+      const r = ang * Math.PI / 180, back = a => ({ x: c.x + d / 2 * Math.sin(a), y: c.y - d / 2 * Math.cos(a) });
+      return walls.length && wallGap(back(r + Math.PI)) < wallGap(back(r)) ? ang + 180 : ang;
+    };
+    const norm = a => r1(((a % 360) + 360) % 360);
+    // dolaplar
+    const cabDef = (cat && cat[DXF_GARY_CAB_DEF.id]) || DXF_GARY_CAB_DEF;
+    const cabRects = [], cabLines = [];
+    for (const p of prims) {
+      if (used.has(p) || p.t !== 'pl' || p.st.layer !== DXF_GARY_CAB || p.wd) continue;
+      const pts = p.pts.map(P2);
+      if (p.closed) { const r = rectOf(pts); if (r) cabRects.push({ p, pts, r }); }
+      else if (pts.length === 2) cabLines.push({ p, a: pts[0], b: pts[1] });
+    }
+    for (const cr of cabRects) {
+      const hit = [];
+      for (const [i, j] of [[0, 2], [1, 3]]) {
+        const m = cabLines.find(l => !l.taken && !hit.includes(l) && ((near(l.a, cr.pts[i]) && near(l.b, cr.pts[j])) || (near(l.a, cr.pts[j]) && near(l.b, cr.pts[i]))));
+        if (m) hit.push(m);
+      }
+      if (hit.length < 2) { stats.cabPending++; continue; }
+      const { c, L, S, ang } = cr.r;
+      furn.push(withLayer({ id: uid(), type: cabDef.id, name: tr(cabDef.name, cabDef.en || cabDef.name), icon: cabDef.icon, k: cabDef.k, w: r1(L), d: r1(S), h: DXF_GARY_CAB_DEF.h, color: '#ffffff', x: r1(c.x), y: r1(c.y), rot: norm(facing(c, ang, S)), label: '' }, cr.p.st));
+      used.add(cr.p); for (const l of hit) { l.taken = true; used.add(l.p); }
+      stats.cabinets++;
+    }
+    // kirişler: kapalı dikdörtgen olduğu gibi; açık çizgiler paralel çift → eksen + genişlik (kesişimdeki boşluk kapanır)
+    const beamDef = (cat && cat[DXF_GARY_BEAM_DEF.id]) || DXF_GARY_BEAM_DEF;
+    const beam = (c, L, S, ang, st) => {
+      furn.push(withLayer({ id: uid(), type: beamDef.id, name: tr(beamDef.name, beamDef.en || beamDef.name), icon: beamDef.icon, k: beamDef.k, w: r1(L), d: r1(S), h: DXF_GARY_BEAM_DEF.h, color: '#ffffff', x: r1(c.x), y: r1(c.y), rot: norm(ang), label: '', mount: 'ceil' }, st));
+      stats.beams++;
+    };
+    const bsegs = [];
+    for (const p of prims) {
+      if (used.has(p) || p.t !== 'pl' || p.st.layer !== DXF_GARY_BEAM || p.wd) continue;
+      const pts = p.pts.map(P2);
+      if (p.closed) { const r = rectOf(pts); if (r && r.S >= DXF_BEAM_T[0] && r.S <= DXF_BEAM_T[1]) { beam(r.c, r.L, r.S, r.ang, p.st); used.add(p); } continue; }
+      for (let i = 0; i + 1 < pts.length; i++) if (Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) >= 5) bsegs.push({ a: pts[i], b: pts[i + 1], src: p });
+    }
+    if (bsegs.length) {
+      const pw = dxfPairWalls(bsegs, { tmin: DXF_BEAM_T[0], tmax: DXF_BEAM_T[1] });
+      const axes = dxfMergeWalls(pw.walls.map(w => ({ a: w.a, b: w.b, t: w.t, st: w.src.st })), { gap: DXF_WALL_GAP }).walls;
+      for (const w of axes) { const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L >= 20) beam({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, L, w.t, Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x) * 180 / Math.PI, w.st); }
+      for (const s of pw.used) used.add(s.src);
+    }
+  }
   // --- odalar
   const rooms = [], texts = [], dims = [], drafts = [], groups = [];
   const inPoly = (q, poly) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A.y > q.y) !== (B.y > q.y) && q.x < (B.x - A.x) * (q.y - A.y) / (B.y - A.y) + A.x) c = !c; } return c; };
@@ -3186,6 +3255,7 @@ function dxfToProject(text, opts = {}) {
   // --- proje
   const ts = walls.map(w => w.t).sort((a, b) => a - b), wallT = ts.length ? Math.max(5, Math.round(ts[ts.length >> 1])) : 20, wallH = 270;
   for (let i = 0; i < estimatedWalls; i++) walls[i].h = wallH;
+  for (const o of furn) if (o.mount === 'ceil') o.elev = Math.max(0, Math.round(wallH - o.h)); // kiriş: tavana asılı
   const usedLayers = new Set(); for (const arr of [walls, ops, drafts, keepTexts, dims, rooms, furn]) for (const o of arr) if (o.layer) usedLayers.add(o.layer);
   const layersOut = outLayers.filter(l => l.id === '0' || usedLayers.has(l.id));
   Object.assign(stats, { layers: layersOut.length, drafts: drafts.length, texts: keepTexts.length, dims: dims.length, walls: walls.length, ops: ops.length, rooms: rooms.length, furn: furn.length });
@@ -3810,6 +3880,7 @@ function mkFurn(f, a) {
     if (e < -FURN_ELEV_MAX || e > FURN_ELEV_MAX) throw new Error('elev must be between -' + FURN_ELEV_MAX + ' and ' + FURN_ELEV_MAX + ' cm (got ' + e + ')');
     if (e !== 0 || a.elev != null) o.elev = e;
   }
+  if (def.id === 'beam' && a.elev == null) { o.mount = 'ceil'; o.elev = ceilElev(o, +f.wallH > 0 ? +f.wallH : P.wallH); } // beam hangs from the ceiling (mirror of app.js CAT_CEIL)
   if (LIGHT_DEFS[def.id]) { // light fixture (#120): ceiling items follow the floor height; light fields validated by cleanLight
     if (a.elev == null && LIGHT_DEFS[def.id].mount === 'ceil') { o.mount = 'ceil'; o.elev = ceilElev(o, +f.wallH > 0 ? +f.wallH : P.wallH); }
     if (a.on === false) o.lon = 0;
