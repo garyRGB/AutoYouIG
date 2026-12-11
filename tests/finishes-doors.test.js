@@ -141,6 +141,8 @@ test('(6) evaluate bundleTextures and absorbTextures with stubbed TEX/cacheTex/d
     const puts = [];
     const cacheTex = (id, data) => cached.push({ id, data });
     const dbPut = (store, val) => { puts.push({ store, val }); return Promise.resolve(); };
+    ${constSrc('CADSRC')}
+    ${constSrc('cadRefIds')}
     ${fnSrc('bundleTextures')}
     ${fnSrc('absorbTextures')}
     return { bundleTextures, absorbTextures, TEX, cached, puts };

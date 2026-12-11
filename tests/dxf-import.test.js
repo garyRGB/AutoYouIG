@@ -5,14 +5,14 @@ const fs = require('fs');
 const path = require('path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ROOT, read, markerBlock, mcpClient } = require('./helpers/repo');
+const { ROOT, read, markerBlock, mcpClient, fnSrcOf, constLineOf } = require('./helpers/repo');
 
 const appJs = read('app.js').replace(/\r\n/g, '\n');
 const serverJs = read('mcp/server.js').replace(/\r\n/g, '\n');
 
 const api = new Function(
   markerBlock(appJs, 'IFC-IMPORT') + '\n' + markerBlock(appJs, 'DXF-IMPORT') +
-  '\n;return { dxfToProject, dxfDecode, dxfRecords, dxfStr, dxfMtext, dxfBulgePts, dxfSpline, dxfOcs, dxfPairWalls, dxfMergeWalls, DXF_ACI, dxfInk, ifcJoinWalls, ifcRooms };'
+  '\n;return { dxfToProject, dxfDecode, dxfRecords, dxfStr, dxfMtext, dxfBulgePts, dxfSpline, dxfOcs, dxfPairWalls, dxfMergeWalls, DXF_ACI, dxfInk, ifcJoinWalls, ifcRooms, dxfCadDiff, dxfCadSig, dxfCadRebase, DXF_CAD_KINDS };'
 )();
 
 const miniCatalog = {
@@ -492,3 +492,132 @@ test('19: Gary plan: 樑 line pairs become ceiling beams (joined across the cros
   assert.equal(f.walls.length, 4);
   assert.deepEqual(f.drafts.filter(d => name.get(d.layer) === GB).map(d => d.pts.length), [6]);
 });
+
+// --- CAD link (無損互轉 PR 2): each web object remembers the DXF entities (handles) it came from
+const withH = (h, e) => [e[0], e[1], 5, h, ...e.slice(2)];
+const linkScene = () => [
+  withH('A1', gPl(GW, [[0, 0], [400, 0], [400, 300], [0, 300]])), withH('A2', gPl(GW, [[12, 12], [388, 12], [388, 288], [12, 288]])),
+  withH('B1', gPl(GB, [[12, 140], [190, 140], [190, 12]], false)), withH('B2', gPl(GB, [[215, 12], [215, 140], [388, 140]], false)),
+  withH('B3', gPl(GB, [[12, 165], [190, 165], [190, 288]], false)), withH('B4', gPl(GB, [[215, 288], [215, 165], [388, 165]], false)),
+  withH('C1', gBox(300, 200, 388, 260)),
+  withH('R1', [0, 'TEXT', 8, '0', 10, 150, 20, 60, 40, 20, 1, 'KITCHEN']),               // inside the room: becomes its name
+  withH('M1', [0, 'MTEXT', 8, '0', 10, 600, 20, 100, 40, 10, 1, 'NOTE ONE\\PNOTE TWO']),   // two lines → two texts, one entity
+  withH('F1', [0, 'LINE', 8, '0', 10, 500, 20, -50, 11, 900, 21, -50]),                  // title frame line
+  withH('D1', [0, 'LWPOLYLINE', 8, '尺寸標註', 90, 2, 70, 0, 10, 0, 20, -30, 10, 400, 20, -30]), // Gary's dimension layer: not imported
+  [0, 'LINE', 8, '0', 10, 500, 20, -80, 11, 900, 21, -80],                              // an entity without a handle
+];
+const linkImport = () => api.dxfToProject(dxf(linkScene(), { layers: gLayers, header: [9, '$INSUNITS', 70, 5] }), { uid: makeUid(), catalog: miniCatalog });
+
+test('20: CAD link: every web object knows its source DXF handles; untouched entities (frame, Gary dimensions) belong to nobody', () => {
+  const { project } = linkImport();
+  const f = project.floors[0], cad = f.cad, owners = new Map();
+  assert.equal(cad.v, 1);
+  assert.equal(cad.n, 12);
+  assert.equal(cad.units, 'cm');
+  assert.deepEqual([cad.ox, cad.oy], [f.cadOrigin.x, f.cadOrigin.y]);
+  for (const k of api.DXF_CAD_KINDS) for (const o of f[k]) {
+    assert.ok(!('_src' in o), 'working field left on ' + k);
+    const b = cad.base[o.id]; assert.ok(b, k + ' ' + o.id + ' has no CAD link'); assert.equal(b.k, k);
+    for (const h of b.h) { if (!owners.has(h)) owners.set(h, new Set()); owners.get(h).add(k); }
+  }
+  const kinds = h => [...(owners.get(h) || [])].sort().join('+');
+  assert.equal(kinds('A1'), 'walls'); assert.equal(kinds('A2'), 'walls');
+  assert.ok(f.walls.every(w => cad.base[w.id].h.length), 'each wall points at the polylines it came from');
+  for (const h of ['B1', 'B2', 'B3', 'B4']) assert.equal(kinds(h), 'furn', h);
+  assert.equal(f.furn.length, 2);
+  assert.equal(kinds('C1'), 'drafts');
+  assert.equal(kinds('R1'), 'rooms', 'the room name text belongs to the room');
+  assert.equal(f.rooms.find(r => r.name === 'KITCHEN') && cad.base[f.rooms[0].id].h.join(), 'R1');
+  assert.equal(kinds('M1'), 'texts');
+  assert.equal(f.texts.filter(t => cad.base[t.id].h.join() === 'M1').length, 2, 'both MTEXT lines point at the one MTEXT');
+  assert.equal(kinds('F1'), 'drafts');
+  assert.equal(kinds('#11'), 'drafts', 'an entity without a handle is named by its place in ENTITIES');
+  assert.equal(kinds('D1'), '', 'the dimension layer is not imported, so the CAD entity stays as it is');
+  assert.deepEqual(cad.lost, []);
+});
+
+test('21: CAD link: dxfCadDiff names only what changed since the import, and everything that shares a CAD entity with it', () => {
+  const fresh = () => linkImport().project.floors[0];
+  let f = fresh(), d = api.dxfCadDiff(f);
+  assert.equal(d.rewrite.length, 0);
+  assert.equal(d.keep.length, Object.keys(f.cad.base).length);
+  // one cabinet outline edited: only its polyline goes
+  f = fresh(); const cab = f.drafts.find(o => f.cad.base[o.id].h.join() === 'C1'); cab.pts[0].x += 10;
+  d = api.dxfCadDiff(f);
+  assert.deepEqual(d.changed, [cab.id]); assert.deepEqual(d.rewrite, [cab.id]); assert.deepEqual(d.dropH, ['C1']);
+  // one MTEXT line edited: the other line shares the entity, so both are written again
+  f = fresh(); const notes = f.texts.filter(t => f.cad.base[t.id].h.join() === 'M1'); notes[0].text = 'NOTE 1';
+  d = api.dxfCadDiff(f);
+  assert.deepEqual(d.rewrite.sort(), notes.map(t => t.id).sort()); assert.deepEqual(d.dropH, ['M1']);
+  // a wall moved: both outline polylines go, with every wall drawn by them; beams, texts and the frame stay
+  f = fresh(); f.walls[0].a.x += 20;
+  d = api.dxfCadDiff(f);
+  assert.deepEqual(d.dropH.sort(), ['A1', 'A2']);
+  assert.deepEqual(d.rewrite.sort(), f.walls.map(w => w.id).sort());
+  assert.ok(d.keep.length > 0 && d.keep.every(id => f.cad.base[id].k !== 'walls'));
+  // deleted and added objects
+  f = fresh(); const gone = f.drafts.find(o => f.cad.base[o.id].h.join() === 'F1'); f.drafts = f.drafts.filter(o => o !== gone);
+  f.drafts.push({ id: 'new1', shape: 'pline', pts: [{ x: 0, y: 0 }, { x: 10, y: 0 }], w: 1 });
+  d = api.dxfCadDiff(f);
+  assert.deepEqual(d.removed, [gone.id]); assert.deepEqual(d.added, ['new1']); assert.deepEqual(d.dropH, ['F1']); assert.deepEqual(d.rewrite, ['new1']);
+  // a 3D-only change (wall height) still counts: the wall is written again with its new height
+  f = fresh(); f.walls[1].h = 300;
+  assert.ok(api.dxfCadDiff(f).rewrite.includes(f.walls[1].id));
+});
+
+test('22: CAD link: a door is written again when its wall changes; a file without handles is linked by entity order', () => {
+  const text = api.dxfDecode(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'plan.dxf')));
+  const f = api.dxfToProject(text, { uid: makeUid(), catalog: miniCatalog }).project.floors[0];
+  assert.ok(Object.values(f.cad.base).flatMap(b => b.h).every(h => /^#\d+$/.test(h)));
+  const op = f.ops[0], host = f.walls.find(w => w.id === op.wall);
+  host.t += 5;
+  const d = api.dxfCadDiff(f);
+  assert.ok(d.rewrite.includes(op.id), 'the opening on the changed wall is rewritten');
+  assert.ok(!d.changed.includes(op.id), 'but it did not change itself');
+});
+
+test('23: CAD link: the signature ignores ids and key order; rebase accepts the current state', () => {
+  assert.equal(api.dxfCadSig({ id: 'a', x: 1, p: { y: 2, x: 1 } }), api.dxfCadSig({ p: { x: 1, y: 2 }, x: 1, id: 'b' }));
+  assert.notEqual(api.dxfCadSig({ x: 1 }), api.dxfCadSig({ x: 1.1 }));
+  assert.notEqual(api.dxfCadSig({ x: 1 }), api.dxfCadSig({ x: 1, hidden: true }));
+  const f = linkImport().project.floors[0];
+  f.walls.forEach(w => { w.wt = w.wt || 'solid'; w.extra = 0; }); // what the app adds when it opens a project
+  assert.ok(api.dxfCadDiff(f).rewrite.length > 0);
+  assert.equal(api.dxfCadRebase(f), true);
+  assert.equal(api.dxfCadDiff(f).rewrite.length, 0);
+  assert.equal(api.dxfCadRebase({ walls: [] }), false);
+});
+
+test('24: CAD link: the original DXF text is kept outside the project; ⬇ JSON carries it as cadData and 📂 open takes it back', () => {
+  const box = new Function(`
+    const TEX = new Map(), puts = [];
+    const dbPut = (store, value) => { puts.push({ store, value }); return Promise.resolve(); };
+    const cacheTex = () => {}, bgInline = b => b;
+    ${fnSrcOf(appJs, 'strHash')}
+    ${constLineOf(appJs, 'CADSRC')}
+    ${fnSrcOf(appJs, 'cadPut')}
+    ${constLineOf(appJs, 'cadRefIds')}
+    ${fnSrcOf(appJs, 'bundleTextures')}
+    ${fnSrcOf(appJs, 'absorbTextures')}
+    return { CADSRC, puts, cadPut, cadRefIds, bundleTextures, absorbTextures };
+  `)();
+  const text = '  0\nSECTION\n  2\nENTITIES\n  0\nENDSEC\n  0\nEOF\n';
+  const id = box.cadPut(text);
+  assert.match(id, /^cad[\w-]+$/);
+  assert.equal(box.cadPut(text), id, 'same file, same id');
+  assert.deepEqual(box.puts.map(p => [p.store, p.value.id]), [['textures', id]], 'stored once in IndexedDB');
+  const proj = { name: 'x', textures: [], floors: [{ walls: [], cad: { src: id } }, { walls: [] }] };
+  assert.deepEqual(box.cadRefIds(proj), [id]);
+  const file = JSON.parse(JSON.stringify(box.bundleTextures(proj)));
+  assert.equal(file.cadData[id], text);
+  assert.ok(!('cadData' in proj), 'the live project is not changed');
+  box.CADSRC.clear();
+  const opened = box.absorbTextures(Object.assign(file, { cadData: Object.assign(file.cadData, { 'bad id': text, cadX: 'not a dxf' }) }));
+  assert.ok(!('cadData' in opened));
+  assert.equal(box.CADSRC.get(id), text);
+  assert.ok(!box.CADSRC.has('bad id') && !box.CADSRC.has('cadX'));
+  // the app: import stores the text and re-signs after the project is normalised; ensureTextures loads it back
+  assert.match(fnSrcOf(appJs, 'importDxfText'), /cadPut\(text\)[\s\S]*loadProject\(project\)[\s\S]*dxfCadRebase\(P\.floors\[0\]\)/);
+  assert.match(fnSrcOf(appJs, 'ensureTextures'), /cadRefIds\(proj\)[\s\S]*CADSRC\.set/);
+});
+
