@@ -30,6 +30,8 @@ function makeSandbox() {
     ${constLineOf(src, 'bgData')}
     ${fnSrcOf(src, 'bgAbsorb')}
     ${fnSrcOf(src, 'bgInline')}
+    ${constLineOf(src, 'CADSRC')}
+    ${constLineOf(src, 'cadRefIds')}
     ${constLineOf(src, 'texRefIds')}
     ${fnSrcOf(src, 'bundleTextures')}
     ${fnSrcOf(src, 'bgSvg')}

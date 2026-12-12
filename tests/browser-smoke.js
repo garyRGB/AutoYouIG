@@ -1639,6 +1639,31 @@ check('DXF import: an AutoCAD plan opens in a new tab with walls, openings, laye
   return `${s.walls} walls, ${s.ops} openings, ${s.furn} furniture, ${s.drafts} drafts, ${info.layers} layers; layer → walls + undo; 3D ${info.view3d ? info.meshes + ' meshes' : 'skipped'}`;
 });
 
+check('DXF import keeps the CAD link: the original file and each object\'s source survive opening, ⬇ JSON and 📂 open; only edited objects count as changed', async page => {
+  const info = await page.evaluate(`(async () => {
+    const buf = await (await fetch('tests/fixtures/gary-plan.dxf')).arrayBuffer(), text = dxfDecode(new Uint8Array(buf));
+    importDxfText(text, 'gary-plan.dxf');
+    const f = F(), cad = f.cad || {}, out = { src: cad.src, kept: CADSRC.get(cad.src) === text, linked: Object.keys(cad.base || {}).length, objs: DXF_CAD_KINDS.reduce((n, k) => n + f[k].length, 0) };
+    out.fresh = dxfCadDiff(f).rewrite.length;
+    out.reopen = dxfCadDiff(normalizeProject(JSON.parse(JSON.stringify(P))).floors[0]).rewrite.length;
+    out.undoLen = hist.length;
+    const file = JSON.parse(JSON.stringify(bundleTextures(P)));
+    out.bundled = !!(file.cadData && file.cadData[cad.src] === text);
+    CADSRC.clear(); loadProject(file);
+    out.absorbed = CADSRC.get(F().cad.src) === text; out.reopenFile = dxfCadDiff(F()).rewrite.length;
+    const w = F().walls[0]; w.a.x += 50; commit();
+    const d = dxfCadDiff(F()); out.changed = d.changed.length === 1 && d.changed[0] === w.id; out.drop = d.dropH.length;
+    undo(); out.undone = dxfCadDiff(F()).rewrite.length;
+    return out;
+  })()`);
+  if (!info.src || !info.kept || !info.linked || info.linked !== info.objs) throw new Error('CAD link missing after import: ' + JSON.stringify(info));
+  if (info.fresh || info.reopen || info.reopenFile) throw new Error('a fresh import already looks edited: ' + JSON.stringify(info));
+  if (info.undoLen !== 1) throw new Error('the import is not one undo step: ' + JSON.stringify(info));
+  if (!info.bundled || !info.absorbed) throw new Error('the DXF text does not travel with ⬇ JSON / 📂 open: ' + JSON.stringify(info));
+  if (!info.changed || !info.drop || info.undone) throw new Error('wall edit not seen, or undo not back to the import: ' + JSON.stringify(info));
+  return `${info.linked} objects linked; unchanged after open, JSON and undo; a moved wall drops ${info.drop} CAD entities`;
+});
+
 check('multi-part furniture: the billiards table is one item, drawn from its parts in 2D and 3D', async page => {
   const info = await page.evaluate(`(() => {
     const old = { id: 'oldbox1', type: 'custom', name: 'Old box', icon: '▭', k: 'rect', w: 80, d: 40, h: 70, color: '#888888', x: 600, y: 200, rot: 0, label: '' };
