@@ -5693,6 +5693,9 @@ function dxfToProject(text, opts = {}) {
   const ents = group(sec.ENTITIES || []);
   // her üst düzey nesnenin kaynak tutamacı (DXF 5); tutamaçsız olanlar sıra numarasıyla (#i). Ondan doğan ilkeller ve bloklar bunu taşır
   ents.forEach((r, i) => { r.h0 = String(dxfGet(r, 5, '')).trim().toUpperCase() || '#' + i; });
+  // bu uygulamanın CAD'e yazdığı 3B bilgisi (XDATA): eşyalar doğrudan geri gelir (çizgileri çizim sayılmaz), duvar / kapı bilgisi sonra eşleşir
+  const xd = new Map();
+  for (const r of ents) { const e = dxfXRead(r); if (!e.length) continue; xd.set(r.h0, e); if (e.some(x => x.k === 'F')) r.xf = e.filter(x => x.k === 'F'); }
   let curH = null;
   // --- ilkel nesneler (DXF birimi, WCS): pl (çoklu çizgi), arc, circ, text, dim, fill; ins (kapı / pencere / mobilya bloğu)
   const prims = [], inserts = [], mlines = [];
@@ -5790,6 +5793,7 @@ function dxfToProject(text, opts = {}) {
     for (const r of list) {
       if (prims.length >= W) { stats.truncated++; return; }
       if (depth === 0 && r.h0) curH = r.h0;
+      if (depth === 0 && r.xf) continue;              // XDATA'lı eşya: aşağıda doğrudan
       if (dxfNum(r, 60, 0) === 1) continue;           // görünmez
       if (depth === 0 && dxfNum(r, 67, 0) === 1) continue; // kâğıt alanı
       const T = r.type, z = dxfNum(r, 38, 0), skip = t => { if (!ctx.measure) skipT(t); };
@@ -6152,6 +6156,13 @@ function dxfToProject(text, opts = {}) {
   }
   // --- mobilya (katalogla eşleşen bloklar)
   const furn = [];
+  for (const r of ents) for (const e of r.xf || []) {
+    const o = dxfXFields(e.o); let c = e.c;
+    if (r.type === 'INSERT' && r.xf.length === 1) { c = [dxfNum(r, 10), dxfNum(r, 20)]; o.rot = r1(((-dxfNum(r, 50, 0) % 360) + 360) % 360); }
+    if (!Array.isArray(c) || !c.every(Number.isFinite)) continue;
+    const q = P2(c); o.id = uid(); o.x = q.x; o.y = q.y;
+    furn.push(own(withLayer(o, style(r, { layer: '', col: null, dash: null, lw: -3 })), [r.h0]));
+  }
   for (const ins of insOut.slice().sort((a, b) => (b.to - b.from) - (a.to - a.from))) {
     if (ins.used || ins.kind || !ins.ck || !cat || prims.slice(ins.from, ins.to).some(p => used.has(p))) continue;
     let w = ins.w, d = ins.d; if (!(w >= 10 && d >= 10 && w <= 2000 && d <= 2000)) continue;
@@ -6301,20 +6312,75 @@ function dxfToProject(text, opts = {}) {
   const floor = { id: uid(), name: tr('Zemin Kat', 'Ground Floor'), walls, ops, furn, rooms, slabs: [], voids: [], sections: [], axes: [], dims, texts: keepTexts, sketches: [], drafts, groups: groups.filter(g => liveGroups.has(g.id)), cadOrigin: { x: sx0, y: sy0 }, cadUnits: stats.units, slabFloor: 'none', slabColor: null };
   // --- CAD bağlantısı: her nesnenin kaynak DXF tutamaçları ve imzası. CAD'e dönüşte yalnız imzası değişen nesnelerin
   // kaynakları yeniden yazılır; kimseye ait olmayan nesneler (çerçeve, Gary'nin ölçü / yazı katmanları …) olduğu gibi kalır
+  const toCad = p => [(p.x + sx0) / sc, -(p.y + sy0) / sc], dd = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const xdApply = (list, kind, far) => {
+    for (const o of list) {
+      let best = null, bd = Infinity;
+      for (const h of o._src || []) for (const e of xd.get(h) || []) if (e.k === kind) { const d = far(o, e); if (d < bd) { bd = d; best = e; } }
+      if (best && bd * sc < 5) Object.assign(o, dxfXFields(best.o));
+    }
+  };
+  const wallById = new Map(walls.map(w => [w.id, w]));
+  xdApply(walls, 'W', (w, e) => { const a = toCad(w.a), b = toCad(w.b); return Array.isArray(e.a) && Array.isArray(e.b) ? Math.min(dd(a, e.a) + dd(b, e.b), dd(a, e.b) + dd(b, e.a)) / 2 : Infinity; });
+  xdApply(ops, 'O', (o, e) => {
+    const w = wallById.get(o.wall); if (!w || !Array.isArray(e.c)) return Infinity;
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+    return dd(toCad({ x: w.a.x + (w.b.x - w.a.x) / L * o.d, y: w.a.y + (w.b.y - w.a.y) / L * o.d }), e.c);
+  });
   const cadBase = {}, owned = new Set();
   for (const k of DXF_CAD_KINDS) for (const o of floor[k]) {
     const hs = o._src ? [...o._src] : []; delete o._src; for (const h of hs) owned.add(h);
-    cadBase[o.id] = { k, h: hs, s: dxfCadSig(o) };
+    cadBase[o.id] = dxfCadEntry(k, o, hs);
   }
   // okunan ama hiçbir nesneye geçmeyen kaynaklar (çok kısa çizgi, sınırı aşan çizim …): CAD'e dönüşte dokunulmaz
   const lost = [...new Set(prims.filter(p => p.hd && !owned.has(p.hd)).map(p => p.hd))];
-  floor.cad = { v: 1, sc, ox: sx0, oy: sy0, units: stats.units, n: ents.length, base: cadBase, lost };
+  floor.cad = { v: 2, sc, ox: sx0, oy: sy0, units: stats.units, n: ents.length, base: cadBase, lost };
   const project = { v: 2, name, grid: 10, gridType: 'square', wallT, wallH, bg: null, lib: { shapes: [] }, textures: [], floors: [floor] };
   if (layersOut.length > 1) { project.layers = layersOut; project.activeLayer = '0'; }
   return { project, stats };
 }
 // CAD bağlantısının izlediği nesne türleri (kat dizileri)
 const DXF_CAD_KINDS = ['walls', 'ops', 'furn', 'rooms', 'texts', 'dims', 'drafts'];
+// CAD çiziminde görünen alanlar: yalnız bunlar değiştiyse CAD'deki çizgiler değişir; geri kalanı (yükseklik, malzeme …) yalnız XDATA'ya yazılır
+const DXF_CAD_2D = { walls: ['a', 'b', 't', 'wt', 'layer'], ops: ['wall', 'd', 'w', 'type', 'flip', 'side', 'layer'], rooms: ['pts', 'name', 'layer'] };
+const DXF_CAD_3D = { furn: ['h', 'elev', 'mount', 'label', 'name'] };
+function dxfCad2D(k, o) {
+  const r = {};
+  if (DXF_CAD_2D[k]) { for (const f of DXF_CAD_2D[k]) if (o[f] !== undefined) r[f] = o[f]; }
+  else { const skip = DXF_CAD_3D[k] || []; for (const f of Object.keys(o)) if (!skip.includes(f)) r[f] = o[f]; }
+  return dxfCadSig(r);
+}
+// içe aktarmadaki konum: duvar ekseni ve kalınlığı, kapı / pencerenin duvardaki yeri (CAD'e dönüşte çizgiler bundan taşınır)
+function dxfCadGeo(k, o) {
+  if (k === 'walls' && o.a && o.b) return { a: { x: +o.a.x, y: +o.a.y }, b: { x: +o.b.x, y: +o.b.y }, t: +o.t || 0 };
+  if (k === 'ops') return { wall: o.wall, d: +o.d || 0, w: +o.w || 0, type: o.type || '', flip: o.flip ? 1 : 0, side: o.side < 0 ? -1 : 1 };
+  return undefined;
+}
+function dxfCadEntry(k, o, hs) {
+  const e = { k, h: hs, s: dxfCadSig(o), s2: dxfCad2D(k, o) }, g = dxfCadGeo(k, o);
+  if (g) e.g = g;
+  return e;
+}
+// XDATA: uygulama adı DXF_XAPP; her kayıt "#" ile başlayan, "+" ile süren 1000 dizgilerinde bir JSON ({ k: W | O | F, … })
+const DXF_XAPP = 'AUTOYOUIG';
+function dxfXRead(r) {
+  const parts = []; let on = false;
+  for (const [c, v] of r.g || []) {
+    if (c === 1001) { on = String(v).trim().toUpperCase() === DXF_XAPP; continue; }
+    if (!on || c !== 1000) continue;
+    const s = String(v).replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (s[0] === '#') parts.push(s.slice(1)); else if (s[0] === '+' && parts.length) parts[parts.length - 1] += s.slice(1);
+  }
+  const out = [];
+  for (const s of parts) { try { const e = JSON.parse(s); if (e && typeof e === 'object' && typeof e.k === 'string') out.push(e); } catch (_) { /* bozuk kayıt: yok say */ } }
+  return out;
+}
+// XDATA'dan nesneye geçen alanlar: kimlik, katman ve grup bu dosyanın kendi değerleri
+function dxfXFields(o) {
+  const r = {};
+  if (o && typeof o === 'object') for (const k of Object.keys(o)) if (!['id', 'layer', 'grp', '_src', '__proto__', 'constructor', 'prototype'].includes(k)) r[k] = o[k];
+  return r;
+}
 // nesne imzası: kimlik dışındaki tüm alanlar, anahtar sırasından bağımsız (FNV-1a + uzunluk)
 function dxfCadSig(o) {
   const st = v => v && typeof v === 'object'
@@ -6350,7 +6416,8 @@ function dxfCadDiff(floor) {
 // yüklenen projede imzaları yeniler (uygulama nesneleri açılışta düzenler; içe aktarmanın ilk hâli "değişmedi" sayılsın)
 function dxfCadRebase(floor) {
   const base = floor && floor.cad && floor.cad.base; if (!base) return false;
-  for (const k of DXF_CAD_KINDS) for (const o of floor[k] || []) if (o && base[o.id] && base[o.id].k === k) base[o.id].s = dxfCadSig(o);
+  for (const k of DXF_CAD_KINDS) for (const o of floor[k] || []) if (o && base[o.id] && base[o.id].k === k) base[o.id] = dxfCadEntry(k, o, base[o.id].h);
+  floor.cad.v = 2;
   return true;
 }
 // Kapı / pencere açıklığı: duvar boyunca [s0, s1] (cm, a ucundan); yay varsa menteşe ucu ve açılma yönü ondan
@@ -6556,10 +6623,11 @@ function dxfExpArcAng(c, p1, p2) {
   return [d(c, p1), d(c, p2)].map(a => Math.round((((a % 360) + 360) % 360) * 1e4) / 1e4);
 }
 function dxfFromPlan(proj, floors, opts = {}) {
-  const geo = opts.geo || {}, [K, INS] = DXF_EXP_UNITS[opts.units] || DXF_EXP_UNITS.cm;
+  const geo = opts.geo || {}, [K0, INS] = DXF_EXP_UNITS[opts.units] || DXF_EXP_UNITS.cm, K = opts.k > 0 ? +opts.k : K0;
+  const only = opts.only instanceof Set ? opts.only : null, want = o => !only || (o && only.has(o.id)), entObj = []; let curObj = null;
   const N = v => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
   let hs = 0x20; const H = () => (hs++).toString(16).toUpperCase();
-  const LY = Object.fromEntries(DXF_EXP_LAYERS.map(l => [l[0], l[1]]));
+  const LY = Object.fromEntries(DXF_EXP_LAYERS.map(l => [l[0], (opts.layerMap && opts.layerMap[l[0]]) || l[1]]));
   const layerDefs = [['0', '0', 7, 'Continuous', -3], ...DXF_EXP_LAYERS];
   const layerRows = new Map(layerDefs.map(row => [row[1].toUpperCase(), row]));
   const userLayers = new Map();
@@ -6571,12 +6639,13 @@ function dxfFromPlan(proj, floors, opts = {}) {
     if (!layerRows.has(name.toUpperCase())) layerRows.set(name.toUpperCase(), [l.id, name, dxfExpColor(l.color)?.aci || 7, 'Continuous', -3, l]);
   }
   const objectLayer = (o, fallback) => userLayers.get(o.layer) || fallback;
-  const exportCadBlocks = (proj.layers || []).some(l => l && (DXF_GARY_WALLS.has(l.name) || l.name === DXF_GARY_OPENINGS || l.name === 'A-WALL-EXIST' || l.name === 'A-WALL-NEW'));
+  const exportCadBlocks = !opts.plain && (proj.layers || []).some(l => l && (DXF_GARY_WALLS.has(l.name) || l.name === DXF_GARY_OPENINGS || l.name === 'A-WALL-EXIST' || l.name === 'A-WALL-NEW'));
   const msRec = H(), psRec = H(), blocks = [], blockByKey = new Map();
   const stats = { floors: 0, walls: 0, openings: 0, rooms: 0, slabs: 0, voids: 0, furn: 0, drafts: 0, sketches: 0, dims: 0, texts: 0, axes: 0, sections: 0, blocks: 0 };
   let ms = [], ext = [Infinity, Infinity, -Infinity, -Infinity];
   // ---- varlık yazıcıları: out = çift dizisi, ow = sahip blok kaydı, X = plan noktası → [X, Y] (CAD birimi)
   const ent = (out, ow, type, layer, st, sub) => {
+    if (out === ms) entObj.push(curObj ? curObj.id : null);
     out.push(0, type, 5, H(), 330, ow, 100, 'AcDbEntity', 8, layer);
     if (st && st.lt) out.push(6, st.lt);
     if (st && st.col) out.push(62, st.col.aci, 420, st.col.tc);
@@ -6657,7 +6726,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
   for (const f of floors) {
     const bb = fBox(f);
     if (bb) ox = first ? 0 : cur - bb.x0;
-    const cad = floors.length === 1 ? f.cadOrigin : null;
+    const cad = opts.origin || (floors.length === 1 ? f.cadOrigin : null);
     const x0 = Number.isFinite(cad?.x) ? cad.x : 0, y0 = Number.isFinite(cad?.y) ? cad.y : 0;
     const T = p => [(p.x + ox + x0) * K, -(p.y + y0) * K], TT = (x, y) => T({ x, y });
     if (floors.length > 1 && bb) msW.text(LY.title, TT(bb.x0, bb.y0 - 120), 40 * K, f.name || '', 0, 0, 0);
@@ -6707,6 +6776,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
       const c = [(Hf.ht - n0) / k, (-Hf.ht - n0) / k].filter(s => s >= -0.01); return c.length ? Math.max(0, Math.min(...c)) : 0;
     };
     for (const w of walls) {
+      curObj = w; if (!want(w)) continue;
       const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.5) continue;
       const ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, nx = -uy, ny = ux, t = Math.max(1, +w.t || 20), ht = t / 2;
       const at = (s, o) => TT(w.a.x + ux * s + nx * o, w.a.y + uy * s + ny * o);
@@ -6749,6 +6819,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
     // ---- kapı / pencere: yerel x duvar boyunca (flip aynalar), yerel y duvar normali (−uy, ux)
     const byId = new Map(walls.map(w => [w.id, w]));
     for (const op of f.ops || []) {
+      curObj = op; if (!want(op)) continue;
       const w = byId.get(op.wall); if (!w || (low(w) && !['door', 'double', 'slide'].includes(op.type))) continue; // çitte yalnız bahçe kapıları (boşluk / pencere boş kalır)
       const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, ux = (w.b.x - w.a.x) / L, uy = (w.b.y - w.a.y) / L, nx = -uy, ny = ux;
       const cx = w.a.x + ux * op.d, cy = w.a.y + uy * op.d, fx = op.flip ? -1 : 1, hw = op.w / 2, ht = Math.max(1, +w.t || 20) / 2, sd = op.side < 0 ? -1 : 1;
@@ -6783,8 +6854,9 @@ function dxfFromPlan(proj, floors, opts = {}) {
       stats.openings++;
     }
     // ---- döşeme, boşluk, oda
-    for (const s of f.slabs || []) { if ((s.pts || []).length > 2) { msW.pline(LY.slab, s.pts.map(T), true); stats.slabs++; } }
-    for (const v of f.voids || []) {
+    curObj = null;
+    for (const s of only ? [] : f.slabs || []) { if ((s.pts || []).length > 2) { msW.pline(LY.slab, s.pts.map(T), true); stats.slabs++; } }
+    for (const v of only ? [] : f.voids || []) {
       const p = v.pts || []; if (p.length < 3) continue;
       msW.pline(LY.void, p.map(T), true);
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const q of p) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
@@ -6793,6 +6865,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
       stats.voids++;
     }
     for (const r of f.rooms || []) {
+      curObj = r; if (!want(r)) continue;
       const p = r.pts || []; if (p.length < 3) continue;
       msW.pline(LY.room, p.map(T), true);
       let a = 0, cx = 0, cy = 0;
@@ -6805,6 +6878,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
     }
     // ---- eşyalar: tür + boyut başına bir blok (yerel cm, Y yukarı), INSERT ile döndürülür
     for (const o of f.furn || []) {
+      curObj = o; if (!want(o)) continue;
       if (!(o.w > 0 && o.d > 0)) continue;
       const tilt = geo.foot && geo.foot(o);
       const ly = objectLayer(o, LY.furn), st = { col: dxfExpColor(o.color) };
@@ -6833,6 +6907,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
     const style = (o, dash) => { const col = dxfExpColor(o.color), lt = DXF_EXP_DASH[dash]; return { col, lt, lw: dxfExpLw(o.w) }; };
     const referenceGroups = new Map();
     for (const o of f.drafts || []) {
+      curObj = o; if (!want(o)) continue;
       if (!o.pts || o.pts.length < 2) continue;
       if (!o.grp) { writeDraft(o, msW, T); continue; }
       let group = referenceGroups.get(o.grp);
@@ -6844,7 +6919,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
       const block = newBlock('FP_REF_' + (blocks.length + 1));
       const writer = W(block.out, block.rec, false);
       group.forEach(o => writeDraft(o, writer, q => { const p = T(q); return [p[0] - anchor[0], p[1] - anchor[1]]; }));
-      if (block.out.length) msW.insert(objectLayer(group[0], LY.draft), block.name, anchor, 0);
+      curObj = group[0]; if (block.out.length) msW.insert(objectLayer(group[0], LY.draft), block.name, anchor, 0);
     }
     function writeDraft(o, writer, point) {
       const p = o.pts, ly = objectLayer(o, LY.draft);
@@ -6864,9 +6939,11 @@ function dxfFromPlan(proj, floors, opts = {}) {
       if (loop && (o.fill === 'solid' || o.fill === 'hatch')) writer.hatch(ly, loop, o.fill === 'solid', { col: dxfExpColor(o.fillCol || o.color) }, 15 / 3.175 * K);
       stats.drafts++;
     }
-    for (const sk of f.sketches || []) { const p = sk.pts || []; if (p.length > 1) { msW.pline(LY.sketch, p.map(T), false, style({ color: sk.color, w: sk.w || 4 })); stats.sketches++; } }
+    curObj = null;
+    for (const sk of only ? [] : f.sketches || []) { const p = sk.pts || []; if (p.length > 1) { msW.pline(LY.sketch, p.map(T), false, style({ color: sk.color, w: sk.w || 4 })); stats.sketches++; } }
     // ---- ölçüler: DIMENSION + çizgileri taşıyan anonim *D bloğu (CAD programları bloğu gösterir)
     for (const d of f.dims || []) {
+      curObj = d; if (!want(d)) continue;
       const Ld = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y); if (Ld < 1) continue;
       const ux = (d.b.x - d.a.x) / Ld, uy = (d.b.y - d.a.y) / Ld, nx = -uy, ny = ux, off = d.off ?? 40, sg = off >= 0 ? 1 : -1;
       const A = { x: d.a.x + nx * off, y: d.a.y + ny * off }, B = { x: d.b.x + nx * off, y: d.b.y + ny * off };
@@ -6882,9 +6959,10 @@ function dxfFromPlan(proj, floors, opts = {}) {
       msW.dim(LY.dims, b.name, T(d.a), T(d.b), T(A), T(mid), txt);
       stats.dims++;
     }
-    for (const t of f.texts || []) { msW.text(LY.text, T(t), (+t.size || 16) * 0.72 * K, t.text, -(+t.rot || 0), 0, 0, { col: dxfExpColor(t.color) }); stats.texts++; }
+    for (const t of f.texts || []) { curObj = t; if (!want(t)) continue; msW.text(LY.text, T(t), (+t.size || 16) * 0.72 * K, t.text, -(+t.rot || 0), 0, 0, { col: dxfExpColor(t.color) }); stats.texts++; }
     // ---- aks ve kesit çizgileri
-    for (const ax of f.axes || []) {
+    curObj = null;
+    for (const ax of only ? [] : f.axes || []) {
       const st = { lt: 'CENTER' }, Lx = Math.hypot(ax.b.x - ax.a.x, ax.b.y - ax.a.y) || 1, ux = (ax.b.x - ax.a.x) / Lx, uy = (ax.b.y - ax.a.y) / Lx, R = 30;
       msW.line(LY.grid, T(ax.a), T(ax.b), st);
       for (const [e, sg] of [['a', -1], ['b', 1]]) {
@@ -6894,7 +6972,7 @@ function dxfFromPlan(proj, floors, opts = {}) {
       }
       stats.axes++;
     }
-    for (const sc of f.sections || []) {
+    for (const sc of only ? [] : f.sections || []) {
       msW.line(LY.sect, T(sc.a), T(sc.b));
       for (const e of ['a', 'b']) msW.text(LY.sect, T(sc[e]), 30 * 0.72 * K, sc.name || '', 0, 1, 2);
       stats.sections++;
@@ -6956,7 +7034,385 @@ function dxfFromPlan(proj, floors, opts = {}) {
     9, '$INSUNITS', 70, INS, 9, '$MEASUREMENT', 70, 1, 9, '$LUNITS', 70, 2, 9, '$HANDSEED', 5, (hs + 1).toString(16).toUpperCase(), 0, 'ENDSEC'];
   const all = head.concat(body), lines = [];
   for (let i = 0; i < all.length; i += 2) lines.push(String(all[i]).padStart(3, ' '), String(all[i + 1]));
-  return { text: lines.join('\r\n') + '\r\n', stats };
+  return { text: lines.join('\r\n') + '\r\n', stats, entObj, msRec };
+}
+/* ---------- CAD'e geri yazma (無損互轉 PR 3): içe aktarılan özgün DXF temel alınır ----------
+   dxfCadWriteBack(src, proj, floor, opts) → { text, stats }. floor.cad (içe aktarmada kurulan bağlantı) ve özgün DXF metni gerekir.
+   - Hiç değişmeyen nesnelerin CAD nesneleri, kimsenin olmayan nesneler (çerçeve, yazı, ölçü, yeni mobilya çizgileri …) satırı satırına
+     aynı kalır; tutamaç (handle), katman, başlangıç noktası ve birim özgün dosyanınkidir.
+   - Yalnız 3B'si değişen (yükseklik, malzeme …) nesnenin çizgisi aynı kalır, bilgisi XDATA'ya (AUTOYOUIG) yazılır.
+   - Duvar çoklu çizgileri yerinde düzeltilir: her kenar bir duvar yüzüne, ucuna ya da kapı / pencere sövesine bağlanır, köşeler yeni
+     çizgilerin kesişimine gider (tutamaç aynı). Kapı / pencere blokları ve çizgileri duvarla / yeriyle birlikte taşınır.
+   - Bunlar olmazsa (duvar silindi, duvara kapı eklendi, kapının genişliği / türü değişti …) o nesneler dxfFromPlan ile yeniden çizilir;
+     yeni duvar 新作隔間牆, kapı / pencere 門組窗戶, mobilya 活動家具 katmanına gider. Kaynağı olmayan odalar (duvardan bulunan) yazılmaz. */
+function dxfCadWriteBack(src, proj, floor, opts = {}) {
+  const cad = floor && floor.cad;
+  if (!cad || !cad.base || !(cad.sc > 0)) throw new Error('DXF: no CAD link');
+  const text = String(src), eol = /\r\n/.test(text.slice(0, 4000)) ? '\r\n' : '\n';
+  const lines = text.split(/\r\n|\r|\n/), PR = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) { const cs = lines[i].trim(), c = +cs; if (cs === '' || !Number.isInteger(c)) break; PR.push({ c, cs: lines[i], v: lines[i + 1] }); }
+  const val = p => String(p.v).trim(), num = p => parseFloat(p.v), hexOf = v => parseInt(String(v).trim(), 16);
+  const mk = (c, v) => ({ c, cs: String(c).padStart(3, ' '), v: String(v) }), fmt = v => { const r = Math.round(v * 1e8) / 1e8; return String(Object.is(r, -0) ? 0 : r); };
+  // --- bölümler
+  const secs = {};
+  for (let i = 0; i + 1 < PR.length; i++) if (PR[i].c === 0 && val(PR[i]) === 'SECTION' && PR[i + 1].c === 2) {
+    const name = val(PR[i + 1]).toUpperCase(); let j = i + 2; while (j < PR.length && !(PR[j].c === 0 && val(PR[j]) === 'ENDSEC')) j++;
+    secs[name] = { a: i, b: j }; i = j;
+  }
+  if (!secs.ENTITIES) throw new Error('DXF: no ENTITIES');
+  const hdr = (name, code) => { const s = secs.HEADER; if (!s) return -1; for (let i = s.a; i < s.b; i++) if (PR[i].c === 9 && val(PR[i]) === name) { for (let j = i + 1; j < s.b && PR[j].c !== 9; j++) if (PR[j].c === code) return j; } return -1; };
+  const verI = hdr('$ACADVER', 1), ver = verI >= 0 ? val(PR[verI]).toUpperCase() : 'AC1015', unicode = ver >= 'AC1021';
+  // --- tutamaç tohumu: $HANDSEED ile dosyadaki en büyük tutamacın büyüğü
+  let seed = 1; const seedI = hdr('$HANDSEED', 5); if (seedI >= 0) seed = hexOf(PR[seedI].v) || 1;
+  PR.forEach((p, i) => { if (i !== seedI && (p.c === 5 || p.c === 105) && /^[0-9A-Fa-f]+$/.test(val(p))) { const h = hexOf(p.v); if (h >= seed) seed = h + 1; } });
+  const seed0 = seed;
+  const newH = () => (seed++).toString(16).toUpperCase();
+  // --- tablolar: ad → { a, b (ENDTAB), th, names, n70 }
+  const tables = {};
+  if (secs.TABLES) for (let i = secs.TABLES.a; i < secs.TABLES.b; i++) if (PR[i].c === 0 && val(PR[i]) === 'TABLE') {
+    let j = i + 1, name = '', th = '', n70 = -1; for (; j < secs.TABLES.b && PR[j].c !== 0; j++) { if (PR[j].c === 2 && !name) name = val(PR[j]).toUpperCase(); else if (PR[j].c === 5 && !th) th = val(PR[j]); else if (PR[j].c === 70 && n70 < 0) n70 = j; }
+    const T = { a: i, th, n70, names: new Map(), recs: [] }; tables[name] = T;
+    while (j < secs.TABLES.b && !(PR[j].c === 0 && val(PR[j]) === 'ENDTAB')) {
+      const r0 = j, type = val(PR[j]); let nm = '', h = ''; j++;
+      for (; j < secs.TABLES.b && PR[j].c !== 0; j++) { if (PR[j].c === 2 && !nm) nm = val(PR[j]); else if ((PR[j].c === 5 || PR[j].c === 105) && !h) h = val(PR[j]); }
+      T.recs.push({ a: r0, b: j, type, name: nm, h }); if (nm) T.names.set(dxfStr(nm).toUpperCase(), h);
+    }
+    T.b = j; i = j;
+  }
+  const msRec = tables.BLOCK_RECORD ? tables.BLOCK_RECORD.names.get('*MODEL_SPACE') || '' : '';
+  // --- üst düzey CAD nesneleri (içe aktarmadaki sıra ve #i adları ile aynı)
+  const ents = [];
+  { const s = secs.ENTITIES;
+    for (let i = s.a + 2; i < s.b; i++) {
+      if (PR[i].c !== 0) continue;
+      const t = val(PR[i]).toUpperCase();
+      if (t !== 'VERTEX' && t !== 'ATTRIB' && t !== 'SEQEND') ents.push({ type: t, a: i });
+    }
+    let prev = null;
+    for (const e of ents) { if (prev) prev.end = e.a; prev = e; }
+    if (prev) prev.end = s.b;
+    ents.forEach((e, i) => {
+      let j = e.a + 1, h = ''; for (; j < e.end && PR[j].c !== 0; j++) if (PR[j].c === 5 && !h) h = val(PR[j]);
+      e.main = j; e.h0 = h.toUpperCase() || '#' + i; e.P = PR.slice(e.a, e.end).map(p => ({ ...p }));
+    });
+  }
+  const entByH = new Map(ents.map(e => [e.h0, e]));
+  // --- nesnelerin durumu: same, x3d (yalnız 3B), moved (2B değişti), added, removed
+  const base = cad.base, sc = cad.sc, ox = +cad.ox || 0, oy = +cad.oy || 0;
+  const toCm = (X, Y) => ({ x: X * sc - ox, y: -Y * sc - oy }), toDxf = p => [fmt((p.x + ox) / sc), fmt(-(p.y + oy) / sc)].map(Number);
+  const cur = new Map(); for (const k of DXF_CAD_KINDS) for (const o of floor[k] || []) if (o && o.id) cur.set(o.id, { k, o });
+  const state = {}, ids = new Set([...Object.keys(base), ...cur.keys()]);
+  for (const id of ids) {
+    const b = base[id], e = cur.get(id);
+    state[id] = !b ? 'added' : !e ? 'removed' : b.k !== e.k ? 'moved' : dxfCadSig(e.o) === b.s ? 'same' : b.s2 && b.s2 === dxfCad2D(e.k, e.o) ? 'x3d' : 'moved';
+  }
+  const curWall = id => { const e = cur.get(id); return e && e.k === 'walls' ? e.o : null; };
+  const baseWallG = id => base[id] && base[id].k === 'walls' ? base[id].g : null;
+  const hostMoved = id => { const b = base[id], e = cur.get(id); if (!b || !e || e.k !== 'ops') return false; const w0 = b.g && b.g.wall, w1 = e.o.wall; return w0 !== w1 || ['moved', 'removed'].includes(state[w0]) || ['moved', 'removed'].includes(state[w1]); };
+  const byH = new Map();
+  for (const id of Object.keys(base)) for (const h of base[id].h || []) { if (!byH.has(h)) byH.set(h, []); byH.get(h).push(id); }
+  // --- geometri yardımcıları (cm, y aşağı)
+  const frame = (a, b, t) => { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }; return { a, L, u, n: { x: -u.y, y: u.x }, t: Math.max(0, +t || 0) }; };
+  const S = (F, p) => (p.x - F.a.x) * F.u.x + (p.y - F.a.y) * F.u.y, Nn = (F, p) => (p.x - F.a.x) * F.n.x + (p.y - F.a.y) * F.n.y;
+  const at = (F, s, n) => ({ x: F.a.x + F.u.x * s + F.n.x * n, y: F.a.y + F.u.y * s + F.n.y * n });
+  const cross = (u, v) => u.x * v.y - u.y * v.x, sameLine = (l, m) => Math.abs(cross(l.d, m.d)) < 1e-6 && Math.abs(cross(m.d, { x: l.p.x - m.p.x, y: l.p.y - m.p.y })) < 1e-4;
+  const nearLine = (l, m, tol) => Math.abs(cross(l.d, m.d)) < 1e-4 && Math.abs(cross(m.d, { x: l.p.x - m.p.x, y: l.p.y - m.p.y })) < tol;
+  const meet = (l, m) => { const den = cross(l.d, m.d); const t = cross({ x: m.p.x - l.p.x, y: m.p.y - l.p.y }, m.d) / den; return { x: l.p.x + l.d.x * t, y: l.p.y + l.d.y * t }; };
+  // bir CAD nesnesinin noktaları: [x kodu, y kodu] çiftleri (OCS aynası: 230 < 0 ise X = −x)
+  const mirror = E => { for (let j = 1; j < E.main - E.a; j++) if (E.P[j].c === 230) return num(E.P[j]) < 0; return false; };
+  const ptsOf = (E, xc, yc, all) => {
+    const out = []; let last = null; const end = all ? E.P.length : E.main - E.a;
+    for (let j = 1; j < end; j++) { const p = E.P[j]; if (p.c === xc) { last = { xi: j }; out.push(last); } else if (p.c === yc && last && last.yi == null) last.yi = j; }
+    return out.filter(q => q.yi != null);
+  };
+  const getP = (E, q, mx) => toCm((mx ? -1 : 1) * num(E.P[q.xi]), num(E.P[q.yi]));
+  const setP = (E, q, mx, p) => { const [X, Y] = toDxf(p); E.P[q.xi].v = fmt((mx ? -1 : 1) * X); E.P[q.yi].v = fmt(Y); };
+  // --- duvar çoklu çizgisini yerinde düzelt
+  const opsOnBase = wid => Object.keys(base).filter(id => base[id].k === 'ops' && base[id].g && base[id].g.wall === wid).sort();
+  const opsOnCur = wid => [...cur.values()].filter(e => e.k === 'ops' && e.o.wall === wid).map(e => e.o.id).sort();
+  function wallPatch(E, owners) {
+    if (E.type !== 'LWPOLYLINE' && E.type !== 'LINE') return false;
+    const W = [];
+    for (const id of owners) {
+      const b = base[id], o = curWall(id); if (!o || !b.g || !o.a || !o.b) return false;
+      const was = opsOnBase(id), now = opsOnCur(id); if (was.join() !== now.join()) return false;
+      const still = b.g.a.x === o.a.x && b.g.a.y === o.a.y && b.g.b.x === o.b.x && b.g.b.y === o.b.y && b.g.t === (+o.t || 0);
+      W.push({ id, still, F0: frame(b.g.a, b.g.b, b.g.t), F1: frame(o.a, o.b, o.t), ops: was.map(oid => ({ g: base[oid].g, o: cur.get(oid).o })) });
+    }
+    const mx = E.type === 'LWPOLYLINE' && mirror(E);
+    for (let j = 1; j < E.main - E.a; j++) if (E.P[j].c === 42 && Math.abs(num(E.P[j])) > 1e-9) return false; // yay parçalı çizgi
+    const Q = E.type === 'LINE' ? [...ptsOf(E, 10, 20), ...ptsOf(E, 11, 21)] : ptsOf(E, 10, 20);
+    if (Q.length < 2) return false;
+    let closed = false; if (E.type === 'LWPOLYLINE') for (let j = 1; j < E.main - E.a; j++) if (E.P[j].c === 70) { closed = (parseInt(E.P[j].v, 10) & 1) === 1; break; }
+    const pts = Q.map(q => getP(E, q, mx)), n = pts.length, ne = closed ? n : n - 1, tol = 1.5;
+    // kenar → eski ve yeni doğru
+    const edges = [];
+    for (let k = 0; k < ne; k++) {
+      const p = pts[k], q = pts[(k + 1) % n], len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (len < 0.05) { edges.push(null); continue; }
+      const d = { x: (q.x - p.x) / len, y: (q.y - p.y) / len }, old = { p, d }, cand = [];
+      for (const x of W) {
+        const F0 = x.F0, F1 = x.F1, ht = F0.t / 2, sp = S(F0, p), sq = S(F0, q), np = Nn(F0, p), nq = Nn(F0, q);
+        const par = Math.abs(d.x * F0.u.x + d.y * F0.u.y) > 0.999, perp = Math.abs(d.x * F0.n.x + d.y * F0.n.y) > 0.999;
+        // eski kenar duvarın yeni yerine: eksen boyunca s → sf(s), normal yönde + dn (değişmeyen duvar ve kapıda kenar aynen kalır)
+        const line = (kind, sf, dn, still) => {
+          if (still) { cand.push({ x, kind, l: old }); return; }
+          const P1 = at(F1, sf(sp), np + dn), P2 = at(F1, sf(sq), nq + dn), L = Math.hypot(P2.x - P1.x, P2.y - P1.y);
+          if (L > 1e-9) cand.push({ x, kind, l: { p: P1, d: { x: (P2.x - P1.x) / L, y: (P2.y - P1.y) / L } } });
+        };
+        if (par && Math.abs(np - nq) < tol && Math.abs(Math.abs((np + nq) / 2) - ht) < tol && Math.max(sp, sq) > -ht - tol && Math.min(sp, sq) < F0.L + ht + tol) {
+          const sg = (np + nq) / 2 >= 0 ? 1 : -1; line('face', s0 => s0, sg * (F1.t - F0.t) / 2, x.still);
+        } else if (perp && Math.abs(sp - sq) < tol && Math.max(Math.abs(np), Math.abs(nq)) < ht + tol) {
+          const s0 = (sp + sq) / 2;
+          if (Math.abs(s0) < tol) line('capA', s1 => s1, 0, x.still);
+          else if (Math.abs(s0 - F0.L) < tol) line('capB', s1 => F1.L + (s1 - F0.L), 0, x.still);
+          else for (const op of x.ops) {
+            const lo0 = op.g.d - op.g.w / 2, hi0 = op.g.d + op.g.w / 2, lo1 = op.o.d - op.o.w / 2, hi1 = op.o.d + op.o.w / 2, st = x.still && lo0 === lo1 && hi0 === hi1;
+            if (Math.abs(s0 - lo0) < tol) line('jamb', s1 => s1 + lo1 - lo0, 0, st);
+            else if (Math.abs(s0 - hi0) < tol) line('jamb', s1 => s1 + hi1 - hi0, 0, st);
+          }
+        }
+      }
+      // yuvarlama (0.1 cm) yüzünden aynı doğru birkaç mm kayabilir: 0.3 cm içinde aynı say, değişmeyen duvarın kenarını tercih et
+      if (cand.some(c => !nearLine(c.l, cand[0].l, 0.3))) return false; // aynı kenar iki duvara farklı yere gitmek istiyor
+      const pick = cand.find(c => c.l === old) || cand.find(c => !c.x.still) || cand[0], nw = pick ? pick.l : old, chg = !nearLine(old, nw, 0.05);
+      edges.push({ old, nw: chg ? nw : old, x: pick ? pick.x : null, chg });
+    }
+    const near = (k, step) => { for (let i = 0; i < n; i++) { let e = k + step * i; if (!closed && (e < 0 || e >= ne)) return null; e = ((e % ne) + ne) % ne; if (edges[e]) return edges[e]; } return null; };
+    let moved = 0;
+    for (let k = 0; k < n; k++) {
+      const a = near(k - 1, -1), b = near(k, 1);
+      if (!(a && a.chg) && !(b && b.chg)) continue;
+      let p;
+      if (a && b && Math.abs(cross(a.nw.d, b.nw.d)) > 0.05) p = meet(a.nw, b.nw);
+      else {
+        const L = a && a.chg ? a : b; if (!L.x) return false;
+        const { F0, F1 } = L.x, v = pts[k], s = S(F0, v), nn = Nn(F0, v);
+        const s1 = s <= F0.L / 2 ? s : F1.L + (s - F0.L), n1 = Math.abs(nn) > 0.01 ? nn + Math.sign(nn) * (F1.t - F0.t) / 2 : nn;
+        p = at(F1, s1, n1);
+      }
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.hypot(p.x - pts[k].x, p.y - pts[k].y) > 5000) return false;
+      setP(E, Q[k], mx, p); moved++;
+    }
+    return moved ? 'patched' : 'same';
+  }
+  // --- kapı / pencere: bloğu ve çizgileri duvarla / yeriyle birlikte katı taşı (döndür + kaydır)
+  function opMove(E, owners) {
+    if (owners.length !== 1) return false;
+    const id = owners[0], b = base[id], e = cur.get(id); if (!b || !b.g || !e || e.k !== 'ops') return false;
+    const g = b.g, o = e.o;
+    if (+g.w !== +o.w || (g.type || '') !== (o.type || '') || (g.flip ? 1 : 0) !== (o.flip ? 1 : 0) || (g.side < 0 ? -1 : 1) !== (o.side < 0 ? -1 : 1)) return false;
+    const wg = baseWallG(g.wall), w1 = curWall(o.wall); if (!wg || !w1) return false;
+    const F0 = frame(wg.a, wg.b, wg.t), F1 = frame(w1.a, w1.b, w1.t), C0 = at(F0, g.d, 0), C1 = at(F1, o.d, 0);
+    const da = Math.atan2(F1.u.y, F1.u.x) - Math.atan2(F0.u.y, F0.u.x), co = Math.cos(da), si = Math.sin(da);
+    const tf = p => { const x = p.x - C0.x, y = p.y - C0.y; return { x: C1.x + co * x - si * y, y: C1.y + si * x + co * y }; };
+    const dDeg = -da * 180 / Math.PI; // CAD'de Y yukarı: açı ters yönde
+    const ang = (E2, j, mx) => { E2.P[j].v = fmt((((num(E2.P[j]) + (mx ? -dDeg : dDeg)) % 360) + 360) % 360); };
+    if (Math.abs(da) < 1e-9 && Math.hypot(C1.x - C0.x, C1.y - C0.y) < 1e-6) return 'same';
+    // ana kayıt ve (INSERT için) ATTRIB'ler aynı biçimde
+    const recs = [{ s: 1, e: E.main - E.a, type: E.type }];
+    for (let j = E.main - E.a; j < E.P.length; j++) if (E.P[j].c === 0) { let k = j + 1; while (k < E.P.length && E.P[k].c !== 0) k++; recs.push({ s: j + 1, e: k, type: val(E.P[j]).toUpperCase() }); j = k - 1; }
+    for (const r of recs) {
+      if (r.type === 'SEQEND') continue;
+      let mx = false; for (let j = r.s; j < r.e; j++) if (E.P[j].c === 230) mx = num(E.P[j]) < 0;
+      const pts = (xc, yc) => { const out = []; let last = null; for (let j = r.s; j < r.e; j++) { const p = E.P[j]; if (p.c === xc) { last = { xi: j }; out.push(last); } else if (p.c === yc && last && last.yi == null) last.yi = j; } return out.filter(q => q.yi != null); };
+      const move = (q, m) => setP(E, q, m, tf(getP(E, q, m)));
+      const a50 = () => { for (let j = r.s; j < r.e; j++) if (E.P[j].c === 50) ang(E, j, mx); };
+      if (r.type === 'LINE') { for (const q of [...pts(10, 20), ...pts(11, 21)]) move(q, false); }
+      else if (r.type === 'LWPOLYLINE') { for (const q of pts(10, 20)) move(q, mx); }
+      else if (r.type === 'CIRCLE') { for (const q of pts(10, 20)) move(q, mx); }
+      else if (r.type === 'ARC') { for (const q of pts(10, 20)) move(q, mx); for (let j = r.s; j < r.e; j++) if (E.P[j].c === 50 || E.P[j].c === 51) ang(E, j, mx); }
+      else if (r.type === 'INSERT' || r.type === 'ATTRIB' || r.type === 'TEXT') {
+        if (mx && r.type !== 'INSERT') return false;
+        for (const q of pts(10, 20)) move(q, mx); if (r.type !== 'INSERT') for (const q of pts(11, 21)) move(q, mx); a50();
+      } else if (r.type === 'MTEXT') {
+        if (mx) return false;
+        for (const q of pts(10, 20)) move(q, false);
+        for (const q of pts(11, 21)) { const X = num(E.P[q.xi]), Y = num(E.P[q.yi]), c2 = Math.cos(-da), s2 = Math.sin(-da); E.P[q.xi].v = fmt(c2 * X - s2 * Y); E.P[q.yi].v = fmt(s2 * X + c2 * Y); }
+        a50();
+      } else return false;
+    }
+    return 'patched';
+  }
+  // --- karar: her CAD nesnesi için keep / xdata / patch / drop; yeniden çizilecek nesneler R
+  const R = new Set(), act = new Map();
+  for (const [h, owners] of byH) {
+    const E = entByH.get(h); if (!E) continue;
+    const need = owners.some(id => state[id] === 'moved' || state[id] === 'removed' || hostMoved(id));
+    if (!need) { act.set(h, owners.some(id => state[id] === 'x3d') ? 'xdata' : 'keep'); continue; }
+    const kinds = new Set(owners.map(id => base[id].k)), snap = E.P.map(p => p.v);
+    let r = false;
+    if (kinds.size === 1 && kinds.has('walls')) r = wallPatch(E, owners);
+    else if (kinds.size === 1 && kinds.has('ops')) r = opMove(E, owners);
+    if (r === 'same') act.set(h, owners.some(id => state[id] === 'x3d') ? 'xdata' : 'keep');
+    else if (r) act.set(h, 'patch');
+    else { E.P.forEach((p, j) => { p.v = snap[j]; }); act.set(h, 'drop'); for (const id of owners) if (cur.has(id)) R.add(id); }
+  }
+  // yeni nesneler (kaynağı olmayan odalar hariç: onları duvarlar belirler) ve yeniden çizilenlerin tüm kaynakları
+  for (const [id, e] of cur) if (state[id] === 'added' && e.k !== 'rooms') R.add(id);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const [h, owners] of byH) {
+      if (act.get(h) === 'drop' || !owners.some(id => R.has(id))) continue;
+      const E = entByH.get(h); if (!E) continue;
+      act.set(h, 'drop'); E.P = PR.slice(E.a, E.end).map(p => ({ ...p }));
+      for (const id of owners) if (cur.has(id) && !R.has(id)) { R.add(id); changed = true; }
+    }
+  }
+  for (const id of [...R]) { const e = cur.get(id); if (e && e.k === 'rooms' && !(base[id] && base[id].h && base[id].h.length)) R.delete(id); }
+  // --- XDATA: 3B bilgisi (çizimden çıkmayan alanlar). Duvar: eksen uçları, kapı: merkez, eşya: merkez + tüm alanlar
+  const omit = (o, ks) => { const r = {}; for (const k of Object.keys(o)) if (!ks.includes(k) && o[k] !== undefined) r[k] = o[k]; return r; };
+  const xEntry = id => {
+    const e = cur.get(id); if (!e) return null; const o = e.o;
+    if (e.k === 'walls' && o.a && o.b) return { k: 'W', a: toDxf(o.a), b: toDxf(o.b), o: omit(o, ['id', 'a', 'b', 't', 'layer', 'grp']) };
+    if (e.k === 'ops') { const w = curWall(o.wall); if (!w) return null; const F = frame(w.a, w.b, w.t); return { k: 'O', c: toDxf(at(F, +o.d || 0, 0)), o: omit(o, ['id', 'wall', 'd', 'w', 'layer', 'grp']) }; }
+    if (e.k === 'furn') return { k: 'F', c: toDxf(o), o: omit(o, ['id', 'x', 'y', 'layer', 'grp']) };
+    return null;
+  };
+  const blen = ch => { const c = ch.codePointAt(0); return c < 128 ? 1 : !unicode ? 7 : c < 2048 ? 2 : c < 65536 ? 3 : 4; };
+  const xPairs = list => {
+    const out = [];
+    for (const x of list) {
+      if (!x) continue; let s = '#', size = 1;
+      for (const ch of JSON.stringify(x)) { const b = blen(ch); if (size + b > 240) { out.push(mk(1000, s)); s = '+'; size = 1; } s += ch; size += b; }
+      out.push(mk(1000, s));
+    }
+    return out.length ? [mk(1001, DXF_XAPP), ...out] : [];
+  };
+  const setX = (E, list) => {
+    const P = E.P, me = E.main - E.a; let s = -1, e = me;
+    for (let j = 1; j < me; j++) if (P[j].c === 1001) { if (s >= 0) { e = j; break; } if (val(P[j]).toUpperCase() === DXF_XAPP) s = j; }
+    const add = xPairs(list);
+    if (s >= 0) P.splice(s, e - s, ...add); else P.splice(me, 0, ...add);
+    E.main = E.a + (me + add.length - (s >= 0 ? e - s : 0));
+  };
+  const stats = { kept: 0, xdata: 0, patched: 0, dropped: 0, redrawn: 0, added: 0, removed: 0, skippedRooms: 0, entities: 0 };
+  for (const [h, a] of act) {
+    const E = entByH.get(h), owners = byH.get(h);
+    if (a === 'keep') stats.kept++;
+    else if (a === 'drop') stats.dropped++;
+    else { setX(E, owners.filter(id => cur.has(id)).map(xEntry)); stats[a === 'xdata' ? 'xdata' : 'patched']++; }
+  }
+  for (const [id, e] of cur) if (state[id] === 'added' && e.k === 'rooms') stats.skippedRooms++;
+  stats.removed = Object.keys(state).filter(id => state[id] === 'removed').length;
+  // --- yeniden çizim: yalnız R'deki nesneler, özgün birim ve başlangıç noktasıyla, Gary'nin katmanlarına
+  const layerNames = tables.LAYER ? tables.LAYER.names : new Map();
+  const has = n => layerNames.has(n.toUpperCase());
+  const layerMap = { wall: [...DXF_GARY_WALLS].find(n => n !== '原有隔間牆結構' && has(n)) || '新作隔間牆', door: DXF_GARY_OPENINGS, glaz: DXF_GARY_OPENINGS, furn: '活動家具', ...(opts.layerMap || {}) };
+  let add = [], blocksAdd = [], recAdd = [], ltAdd = [], dsAdd = [], stAdd = [];
+  if (R.size) {
+    const mini = dxfFromPlan(proj, [floor], { ...opts, only: R, plain: true, k: 1 / sc, origin: { x: ox, y: oy }, layerMap });
+    const ml = mini.text.split(/\r\n|\r|\n/), MP = [];
+    for (let i = 0; i + 1 < ml.length; i += 2) { const c = +ml[i].trim(); if (ml[i].trim() === '' || !Number.isInteger(c)) break; MP.push({ c, cs: ml[i], v: ml[i + 1] }); }
+    const msec = {};
+    for (let i = 0; i + 1 < MP.length; i++) if (MP[i].c === 0 && val(MP[i]) === 'SECTION') { const nm = val(MP[i + 1]).toUpperCase(); let j = i + 2; while (!(MP[j].c === 0 && val(MP[j]) === 'ENDSEC')) j++; msec[nm] = { a: i + 2, b: j }; i = j; }
+    const recsIn = (a, b) => { const out = []; for (let i = a; i < b; i++) if (MP[i].c === 0) { let j = i + 1; while (j < b && MP[j].c !== 0) j++; out.push(MP.slice(i, j).map(p => ({ ...p }))); i = j - 1; } return out; };
+    // mini tablolar
+    const mtab = {}; { let curT = null; for (const r of recsIn(msec.TABLES.a, msec.TABLES.b)) { const t = val(r[0]); if (t === 'TABLE') { curT = val(r.find(p => p.c === 2)).toUpperCase(); mtab[curT] = []; } else if (t === 'ENDTAB') curT = null; else if (curT) mtab[curT].push(r); } }
+    const hmap = new Map(), mapH = h => { if (!hmap.has(h)) hmap.set(h, newH()); return hmap.get(h); };
+    if (mini.msRec) hmap.set(mini.msRec, msRec);
+    // bloklar: ad çakışırsa yeni ad
+    const used = new Set(tables.BLOCK_RECORD ? tables.BLOCK_RECORD.names.keys() : []), rename = new Map();
+    let anon = 1;
+    for (const r of mtab.BLOCK_RECORD || []) {
+      const nm = val(r.find(p => p.c === 2)); if (/^\*(model|paper)_space$/i.test(nm)) continue;
+      let nn = nm;
+      if (/^\*D/i.test(nm)) { do nn = '*D' + anon++; while (used.has(nn.toUpperCase())); }
+      else { let i = 2; while (used.has(nn.toUpperCase())) nn = nm + '_' + i++; }
+      used.add(nn.toUpperCase()); rename.set(nm, nn);
+      const h = mapH(val(r.find(p => p.c === 5)));
+      recAdd.push([mk(0, 'BLOCK_RECORD'), mk(5, h), mk(330, tables.BLOCK_RECORD ? tables.BLOCK_RECORD.th : '0'), mk(100, 'AcDbSymbolTableRecord'), mk(100, 'AcDbBlockTableRecord'), mk(2, nn), mk(70, 0), mk(280, 1), mk(281, 0)]);
+    }
+    const fix = (p, owner) => {
+      if (p.c === 5 || p.c === 105) p.v = mapH(val(p));
+      else if (p.c === 330) p.v = owner != null ? owner : hmap.get(val(p)) || mapH(val(p));
+      else if (p.c === 2 && rename.has(val(p))) p.v = rename.get(val(p));
+      else if (p.c === 3 && rename.has(val(p))) p.v = rename.get(val(p));
+      if (unicode && typeof p.v === 'string') p.v = p.v.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, x) => String.fromCharCode(parseInt(x, 16)));
+      p.cs = String(p.c).padStart(3, ' ');
+      return p;
+    };
+    { let inBlk = null; const bl = recsIn(msec.BLOCKS.a, msec.BLOCKS.b);
+      for (const r of bl) {
+        const t = val(r[0]);
+        if (t === 'BLOCK') { const nm = val(r.find(p => p.c === 2)); inBlk = /^\*(model|paper)_space$/i.test(nm) ? null : nm; }
+        if (inBlk == null) continue;
+        blocksAdd.push(r.map(p => fix(p)));
+        if (t === 'ENDBLK') inBlk = null;
+      }
+    }
+    // model alanı nesneleri: XDATA ile
+    const mEnts = recsIn(msec.ENTITIES.a, msec.ENTITIES.b);
+    mEnts.forEach((r, i) => {
+      const P = r.map(p => fix(p)), id = mini.entObj[i];
+      const x = id ? xEntry(id) : null; if (x) P.push(...xPairs([x]));
+      add.push(P);
+    });
+    // eksik çizgi tipi, yazı stili, ölçü stili
+    const want = new Set(), wantSt = new Set(), wantDs = new Set();
+    for (const P of [...add, ...blocksAdd]) for (const p of P) { if (p.c === 6) want.add(val(p).toUpperCase()); if (p.c === 7) wantSt.add(val(p).toUpperCase()); if (p.c === 3 && val(P[0]) === 'DIMENSION') wantDs.add(val(p).toUpperCase()); }
+    const copyRecs = (name, need, out) => { const T = tables[name]; if (!T) return; for (const r of mtab[name] || []) { const nm = val(r.find(p => p.c === 2)).toUpperCase(); if (!need.has(nm) || T.names.has(nm)) continue; out.push(r.map(p => fix(p, p.c === 330 ? T.th : null))); T.names.set(nm, ''); } };
+    copyRecs('LTYPE', want, ltAdd); copyRecs('STYLE', wantSt, stAdd); copyRecs('DIMSTYLE', wantDs, dsAdd);
+    stats.redrawn = R.size; stats.added = [...R].filter(id => state[id] === 'added').length;
+  }
+  // --- eksik katmanlar ve XDATA uygulama adı
+  const layAdd = [];
+  if (tables.LAYER) {
+    const T = tables.LAYER, proto = T.recs.find(r => r.name === '0') || T.recs[0];
+    for (const P of add) { const p = P.find(q => q.c === 8); const nm = p ? val(p) : '0'; if (T.names.has(nm.toUpperCase())) continue;
+      const rec = []; let skip = 0;
+      if (proto) for (const q of PR.slice(proto.a, proto.b)) {
+        if (q.c === 102) { skip = val(q).startsWith('{') ? 1 : 0; continue; } if (skip) continue;
+        if (q.c === 360 || q.c >= 1000) continue;
+        const c = { ...q };
+        if (c.c === 5) c.v = newH(); else if (c.c === 2) c.v = nm; else if (c.c === 70) c.v = '0'; else if (c.c === 62) c.v = '7'; else if (c.c === 6) c.v = 'Continuous';
+        rec.push(c);
+      } else rec.push(mk(0, 'LAYER'), mk(5, newH()), mk(330, T.th), mk(100, 'AcDbSymbolTableRecord'), mk(100, 'AcDbLayerTableRecord'), mk(2, nm), mk(70, 0), mk(62, 7), mk(6, 'Continuous'));
+      layAdd.push(rec); T.names.set(nm.toUpperCase(), '');
+    }
+  }
+  const usesX = [...act.values()].some(a => a === 'xdata' || a === 'patch') || add.some(P => P.some(p => p.c === 1001));
+  const appAdd = [];
+  if (usesX && tables.APPID && !tables.APPID.names.has(DXF_XAPP)) appAdd.push([mk(0, 'APPID'), mk(5, newH()), mk(330, tables.APPID.th), mk(100, 'AcDbSymbolTableRecord'), mk(100, 'AcDbRegAppTableRecord'), mk(2, DXF_XAPP), mk(70, 0)]);
+  // --- silinen CAD nesnelerine bağlı OBJECTS kayıtları (uzantı sözlükleri …)
+  const gone = new Set([...act].filter(([, a]) => a === 'drop').map(([h]) => h));
+  const dropObj = new Set();
+  if (secs.OBJECTS && gone.size) {
+    const recs = []; for (let i = secs.OBJECTS.a + 2; i < secs.OBJECTS.b; i++) if (PR[i].c === 0) { let j = i + 1, h = '', ow = ''; for (; j < secs.OBJECTS.b && PR[j].c !== 0; j++) { if (PR[j].c === 5 && !h) h = val(PR[j]).toUpperCase(); if (PR[j].c === 330 && !ow) ow = val(PR[j]).toUpperCase(); } recs.push({ a: i, b: j, h, ow }); i = j - 1; }
+    for (let more = true; more;) { more = false; for (const r of recs) if (!dropObj.has(r.a) && gone.has(r.ow)) { dropObj.add(r.a); if (r.h) gone.add(r.h); more = true; } }
+  }
+  // --- birleştir
+  const ins = new Map(); // dizin → önüne eklenecek çiftler
+  const put = (i, P) => { if (!ins.has(i)) ins.set(i, []); ins.get(i).push(...P); };
+  const bump = (T, n) => { if (T && T.n70 >= 0 && n) PR[T.n70] = { ...PR[T.n70], v: String((parseInt(PR[T.n70].v, 10) || 0) + n) }; };
+  if (tables.LAYER) { for (const r of layAdd) put(tables.LAYER.b, r); bump(tables.LAYER, layAdd.length); }
+  if (tables.LTYPE) { for (const r of ltAdd) put(tables.LTYPE.b, r); bump(tables.LTYPE, ltAdd.length); }
+  if (tables.STYLE) { for (const r of stAdd) put(tables.STYLE.b, r); bump(tables.STYLE, stAdd.length); }
+  if (tables.DIMSTYLE) { for (const r of dsAdd) put(tables.DIMSTYLE.b, r); bump(tables.DIMSTYLE, dsAdd.length); }
+  if (tables.APPID) { for (const r of appAdd) put(tables.APPID.b, r); bump(tables.APPID, appAdd.length); }
+  else if (usesX && secs.TABLES) { // APPID tablosu yok (küçük / eski dosya): XDATA'nın uygulama adı için tablo kurulur
+    const r15 = ver >= 'AC1015', th = newH();
+    put(secs.TABLES.b, [mk(0, 'TABLE'), mk(2, 'APPID'), ...(r15 ? [mk(5, th), mk(100, 'AcDbSymbolTable')] : []), mk(70, 1),
+      mk(0, 'APPID'), ...(r15 ? [mk(5, newH()), mk(330, th), mk(100, 'AcDbSymbolTableRecord'), mk(100, 'AcDbRegAppTableRecord')] : []), mk(2, DXF_XAPP), mk(70, 0), mk(0, 'ENDTAB')]);
+  }
+  if (tables.BLOCK_RECORD) { for (const r of recAdd) put(tables.BLOCK_RECORD.b, r); bump(tables.BLOCK_RECORD, recAdd.length); }
+  if (secs.BLOCKS) for (const r of blocksAdd) put(secs.BLOCKS.b, r);
+  for (const r of add) put(secs.ENTITIES.b, r);
+  if (seedI >= 0 && seed !== seed0) PR[seedI] = { ...PR[seedI], v: seed.toString(16).toUpperCase() };
+  const out = [], emit = p => { out.push(p.cs, p.v); };
+  const entAt = new Map(ents.map(e => [e.a, e]));
+  for (let i = 0; i < PR.length; i++) {
+    if (ins.has(i)) ins.get(i).forEach(emit);
+    const E = entAt.get(i);
+    if (E) { const a = act.get(E.h0); if (a !== 'drop') E.P.forEach(emit); i = E.end - 1; continue; }
+    if (dropObj.has(i)) { let j = i + 1; while (j < PR.length && PR[j].c !== 0) j++; i = j - 1; continue; }
+    emit(PR[i]);
+  }
+  let res = out.join(eol) + eol;
+  if (!unicode) res = res.replace(/[^\x00-\x7f]/g, ch => { const c = ch.charCodeAt(0); return c >= 0xd800 && c < 0xe000 ? '?' : '\\U+' + c.toString(16).toUpperCase().padStart(4, '0'); });
+  stats.entities = ents.length - stats.dropped + add.length;
+  stats.newEntities = add.length; stats.version = ver;
+  return { text: res, stats, plan: { state, act, redraw: [...R] } };
 }
 /* DXF-EXPORT:END */
 // Çok parçalı mobilya 2B: parçaların üstten görünüşü — yüksekte olan üstte çizilir, grup tek katman olarak saydamlaşır
@@ -14483,7 +14939,12 @@ function ifcFromExchange(x, opts = {}) {
 }
 /* IFC-EXPORT:END */
 // DXF dışa aktarma (#157): saf DXF-EXPORT bloğu + uygulamanın geometri yardımcıları; gizli ve çıktı dışı katmanlar düşer
-function downloadDxf(all = false, units) {
+function downloadDxf(all = false, units, plain = false) {
+  // CAD'den gelen kat: kaynak DXF'e geri yazılır (yalnız değişen nesneler; çerçeve, yazı, ölçü, tutamaçlar aynen kalır)
+  const fc = F(), cadSrc = fc.cad && CADSRC.get(fc.cad.src);
+  if (!all && !units && !plain && cadSrc) {
+    try { return downloadDxfCad(fc, cadSrc); } catch (e) { console.warn('DXF write-back', e); toast(L('Kaynak CAD dosyasına geri yazılamadı; yeni DXF olarak dışa aktarılıyor.', 'Could not write back into the source CAD file; exporting a new DXF instead.')); }
+  }
   units = units || (Object.hasOwn(DXF_EXP_UNITS, F().cadUnits) ? F().cadUnits : 'cm');
   const fl = (all ? P.floors : [F()]).map(f => visFloor(f, true));
   const geo = { arc: draftArc, foot: o => furnTilted(o) ? furnCorners(o) : null, steps: o => o.k === 'stairs' ? stairSteps(o).steps.map(stepCorners) : null };
@@ -14492,6 +14953,17 @@ function downloadDxf(all = false, units) {
   download(base + part + '.dxf', new Blob([text], { type: 'application/dxf' }));
   const msg = L(`DXF dosyası hazır (${units}): ${s.walls} duvar, ${s.openings} kapı / pencere, ${s.rooms} oda, ${s.furn} eşya${all ? `, ${s.floors} kat` : ''}.`, `DXF file ready (${units}): ${s.walls} walls, ${s.openings} doors / windows, ${s.rooms} rooms, ${s.furn} items${all ? `, ${s.floors} floors` : ''}.`);
   toast(msg, !all && P.floors.length > 1 ? { label: L('Tüm katlar', 'All floors'), fn: () => downloadDxf(true, units) } : undefined);
+}
+function downloadDxfCad(fc, src) {
+  const geo = { arc: draftArc, foot: o => furnTilted(o) ? furnCorners(o) : null, steps: o => o.k === 'stairs' ? stairSteps(o).steps.map(stepCorners) : null };
+  const { text, stats: s } = dxfCadWriteBack(src, P, fc, { geo, catName: o => (BYID[o.type] && BYID[o.type].en) || o.name, fmtLen });
+  const base = String(fc.cad.file || '').replace(/\.dxf$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim() || fname('dxf').replace(/\.dxf$/, '');
+  download(base + ' (Floor Planner).dxf', new Blob([text], { type: 'application/dxf' }));
+  const ch = s.patched + s.xdata + s.redrawn + s.added + s.removed;
+  const msg = !ch ? L('DXF hazır: kaynak dosyadan değişiklik yok, dosya aynen geri verildi.', 'DXF ready: nothing changed since import, the source file is returned as is.')
+    : L(`DXF hazır (kaynak dosyaya geri yazıldı): ${s.patched} çizgi yerinde düzeltildi, ${s.xdata} çizgiye 3B bilgi eklendi, ${s.redrawn} nesne yeniden çizildi, ${s.removed} silindi; diğer ${s.kept} çizgi aynen kaldı.`,
+      `DXF ready (written back into the source file): ${s.patched} entities adjusted in place, ${s.xdata} got 3D data, ${s.redrawn} objects redrawn, ${s.removed} removed; the other ${s.kept} entities are unchanged.`);
+  toast(msg, { label: L('Yeni DXF', 'New DXF'), fn: () => downloadDxf(false, undefined, true) });
 }
 function downloadIfc() {
   const x = revitExport(P), txt = ifcFromExchange(x);

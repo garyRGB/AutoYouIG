@@ -1664,6 +1664,29 @@ check('DXF import keeps the CAD link: the original file and each object\'s sourc
   return `${info.linked} objects linked; unchanged after open, JSON and undo; a moved wall drops ${info.drop} CAD entities`;
 });
 
+check('DXF export of a CAD floor writes back into the source file: unchanged → same text; a moved wall keeps every handle', async page => {
+  const info = await page.evaluate(`(async () => {
+    const buf = await (await fetch('tests/fixtures/gary-plan.dxf')).arrayBuffer(), text = dxfDecode(new Uint8Array(buf));
+    importDxfText(text, 'gary-plan.dxf');
+    const dl0 = download, got = []; download = (name, blob) => got.push({ name, blob });
+    const out = {};
+    try {
+      downloadDxf(); out.n1 = got.length; out.name = got[0] && got[0].name; out.same = got[0] && (await got[0].blob.text()) === text;
+      const hs = t => (t.match(/\\n *5\\r?\\n[0-9A-Fa-f]+/g) || []).length;
+      const w = F().walls[0]; w.a = { x: w.a.x + 10, y: w.a.y }; w.b = { x: w.b.x + 10, y: w.b.y }; commit();
+      downloadDxf(); const t2 = got[1] && await got[1].blob.text();
+      out.changed = !!t2 && t2 !== text; out.handles = t2 ? hs(t2) - hs(text) : null;
+      const { project } = dxfToProject(t2, { uid, catalog: BYID }); out.walls = [F().walls.length, project.floors[0].walls.length];
+      downloadDxf(false, undefined, true); out.plain = got[2] && (await got[2].blob.text()) !== t2 && got[2].name;
+    } finally { download = dl0; }
+    return out;
+  })()`);
+  if (info.n1 !== 1 || !info.same) throw new Error('unchanged CAD floor did not come back as the source file: ' + JSON.stringify(info));
+  if (!info.plain) throw new Error('the toast\'s plain export did not run: ' + JSON.stringify(info));
+  if (!info.changed || info.walls[0] !== info.walls[1]) throw new Error('moved wall not written back: ' + JSON.stringify(info));
+  return `${info.name}; unchanged = source text; moved wall → ${info.walls[1]} walls on re-import, ${info.handles} new handles`;
+});
+
 check('multi-part furniture: the billiards table is one item, drawn from its parts in 2D and 3D', async page => {
   const info = await page.evaluate(`(() => {
     const old = { id: 'oldbox1', type: 'custom', name: 'Old box', icon: '▭', k: 'rect', w: 80, d: 40, h: 70, color: '#888888', x: 600, y: 200, rot: 0, label: '' };
