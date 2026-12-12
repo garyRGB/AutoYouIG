@@ -511,7 +511,7 @@ const linkImport = () => api.dxfToProject(dxf(linkScene(), { layers: gLayers, he
 test('20: CAD link: every web object knows its source DXF handles; untouched entities (frame, Gary dimensions) belong to nobody', () => {
   const { project } = linkImport();
   const f = project.floors[0], cad = f.cad, owners = new Map();
-  assert.equal(cad.v, 1);
+  assert.equal(cad.v, 2);
   assert.equal(cad.n, 12);
   assert.equal(cad.units, 'cm');
   assert.deepEqual([cad.ox, cad.oy], [f.cadOrigin.x, f.cadOrigin.y]);
