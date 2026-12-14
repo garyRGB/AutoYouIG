@@ -26,7 +26,7 @@ const api = new Function(`
   ${CURVE}
   const BYID = { sofa3: { id: 'sofa3', icon: 'S', k: 'sofa' }, stairs: { id: 'stairs', icon: 'T', k: 'stairs' } };
   const ui = {};
-  const CAT_PARTS = {}, CAT_ELEV = {}, LIGHT_DEFS = {}, PARTS_V = 1, cleanParts = o => o; // multi-part catalogue items (furniture-parts.test.js covers them)
+  const CAT_PARTS = {}, CAT_ELEV = {}, LIGHT_DEFS = {}, PARTS_V = 1, cleanParts = o => o, CAT_CAB = {}, cabNew = () => ({}), cabSync = o => o; // multi-part catalogue items (furniture-parts.test.js covers them)
   ${openings}
   ${lineSrc('OPDEF')}
   ${lineSrc('LOW_WALL')}
