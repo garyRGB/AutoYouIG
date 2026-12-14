@@ -276,6 +276,8 @@ function makeTemplateSandbox() {
     ${markerBlock(src, 'PARTS-ENGINE')}
     ${fnSrc('billiardParts')}
     ${constSrc('CAT_PARTS')}
+    ${markerBlock(src, 'CAB-PARAM')}
+    ${constSrc('CAT_CAB')}
     ${arrayDecl('OPENINGS')}
     ${constSrc('OPDEF')}
     ${constSrc('ROOMCOL')}

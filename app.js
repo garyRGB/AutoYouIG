@@ -1408,6 +1408,7 @@ function commit(label) {
   for (const fl of P.floors) for (const o of fl.furn) if (isParamRoof(o)) o.h = roofHeight(o); // çatı yüksekliği parametrelerden (boyutlandırma / ölçek sonrası) (#115)
   syncStairVoids(); // merdivene bağlı üst kat boşlukları merdiveni izler
   syncCeilMounts(); // tavana sabit eşyalar (armatürler) kat yüksekliğini izler (#120)
+  for (const fl of P.floors) for (const o of fl.furn) if (o.cab) cabSync(o); // 參數化系統櫃: boyut değişince levhalar yeniden hesaplanır (CAB-PARAM)
   const s = JSON.stringify(P);
   if (hist[hi] === s) return;
   const prev = hist[hi];
@@ -2132,7 +2133,7 @@ function normalizeProject(P) {
     for (const z of f.zones || []) cleanZone(z); // arsa / dış zemin (#150)
     if (f.lvl != null) { const n = typeof f.lvl === 'number' || (typeof f.lvl === 'string' && f.lvl.trim()) ? +f.lvl : NaN; if (Number.isFinite(n)) f.lvl = clamp(Math.round(n), -FLOOR_LVL_MAX, FLOOR_LVL_MAX); else delete f.lvl; } // kat kotu
     for (const v of f.voids) { if (!VOID_TYPES[v.type]) v.type = 'stair'; if (v.dep != null) { const d = clamp(Math.round(+v.dep || 0), 0, VOID_DEP_MAX); if (d) v.dep = d; else delete v.dep; } } // çukur derinliği
-    for (const o of f.furn) { cleanParts(o); cleanRoof(o); cleanLight(o); if (o.mount !== undefined && o.mount !== 'ceil') delete o.mount; } }); // parçalı mobilya: alanı olmayan eski öğelere dokunulmaz
+    for (const o of f.furn) { cleanParts(o); cabSync(o); cleanRoof(o); cleanLight(o); if (o.mount !== undefined && o.mount !== 'ceil') delete o.mount; } }); // parçalı mobilya: alanı olmayan eski öğelere dokunulmaz
   return P;
 }
 function loadProject(obj, msg) {
@@ -4234,6 +4235,147 @@ for (const k of Object.keys(TPL_FINISH)) {
   if (typeof gen === 'function') t.parts = (...a) => gen(...a).map(p => p.mat ? p : Object.assign(p, { mat: soft && cols.includes(p.color) ? soft : main }));
 }
 /* PARTS-ENGINE:END */
+/* CAB-PARAM:BEGIN ---------- 參數化系統櫃 / parametric system cabinets ----------
+   This block is copied VERBATIM into app.js and mcp/server.js (tests/cabinet-param.test.js compares them).
+   It needs the PARTS-ENGINE block above it (PARTS_V, PARTS_MAX, partFin, partR).
+   A furniture item may carry   cab: { v: 1, n?, bays: [{ t, door?, ns?, nd?, dz? }] }
+   - The item's w / d / h (cm) are the outside size, doors and kick board included. Boards are worked out in mm.
+   - n = number of bays (桶). bays[i].t = hang (hanging rod under a hat shelf) | shelf (adjustable shelves) |
+     drawer (drawers below, doors above) | open (shelves, no doors). door = doors in the bay, ns = adjustable shelves,
+     nd = drawers, dz = height of the drawer zone (mm, from the top of the kick board).
+   - A field that is absent is worked out from the size with CAB_SPEC (automatic); a number is the user's own value
+     (locked), so resizing keeps it. Removing the field goes back to automatic.
+   - Build rules (Gary, 2026-12-14): boards 18, back 8 set in a groove 20 from the back (20 cable channel behind it),
+     shelves 25; the depth includes the doors, with 2 between door and carcass; doors cover the top, bottom and sides,
+     3 between doors; a 100 mm kick board on adjustable feet. Auto layout: bays ≤ 1000, one door ≤ 500 (wider = more
+     doors), drawer fronts ≈ 250, shelves every ≈ 350.
+   - cabSync(o) rebuilds o.parts (and pbase = the item size) from cab, so the parts renderer draws the real boards in
+     2D and 3D and nothing is stretched. Items without cab are untouched. */
+const CAB_V = 1;
+const CAB_SPEC = { t: 18, back: 8, backIn: 20, groove: 8, shelf: 25, gap: 3, doorOff: 2, kick: 100, bayMax: 1000, doorMax: 500, drawerH: 250, pitch: 350, dz: 750, hat: 350, rod: 60 };
+const CAB_TYPES = ['hang', 'shelf', 'drawer', 'open'];
+const CAB_BAYS_MAX = 12;
+const cabInt = (v, a, b) => partFin(v) ? Math.max(a, Math.min(b, Math.round(+v))) : null;
+const cabNew = () => ({ v: CAB_V, bays: [] });
+// lenient: any input → a valid cab (loading projects); fields that are not numbers mean "automatic"
+function cleanCab(o) {
+  if (!o || typeof o !== 'object' || o.cab == null) return o;
+  const c = typeof o.cab === 'object' ? o.cab : {}, q = { v: CAB_V, bays: [] };
+  const n = cabInt(c.n, 1, CAB_BAYS_MAX); if (n != null) q.n = n;
+  for (const b of (Array.isArray(c.bays) ? c.bays : []).slice(0, CAB_BAYS_MAX)) {
+    const s = b && typeof b === 'object' ? b : {}, r = { t: CAB_TYPES.includes(s.t) ? s.t : CAB_TYPES[1] };
+    const door = cabInt(s.door, 0, 4), ns = cabInt(s.ns, 0, 20), nd = cabInt(s.nd, 1, 8), dz = cabInt(s.dz, 200, 1500);
+    if (door != null) r.door = door;
+    if (ns != null) r.ns = ns;
+    if (nd != null) r.nd = nd;
+    if (dz != null) r.dz = dz;
+    q.bays.push(r);
+  }
+  o.cab = q;
+  return o;
+}
+const cabBayType = (c, i) => (c && Array.isArray(c.bays) && c.bays[i] && c.bays[i].t) || CAB_TYPES[i ? 1 : 0]; // default: bay 1 hanging, the rest shelves
+// equal shelves in [z0, z1]: n boards of thickness th with equal gaps → bottom elevations
+function cabShelfZ(z0, z1, n, th) {
+  const g = (z1 - z0 - n * th) / (n + 1), out = [];
+  for (let j = 0; j < n; j++) out.push(z0 + g * (j + 1) + th * j);
+  return out;
+}
+// the whole layout in mm (item-local: x right, y down = towards the front, z up from the floor)
+function cabLayout(o) {
+  const S = CAB_SPEC, c = o.cab || {}, cb = Array.isArray(c.bays) ? c.bays : [];
+  const W = Math.max(100, (+o.w || 0) * 10), D = Math.max(100, (+o.d || 0) * 10), H = Math.max(300, (+o.h || 0) * 10);
+  const K = Math.min(S.kick, H / 4), cH = H - K, cD = Math.max(50, D - S.t - S.doorOff);
+  const zb = K + S.t, zt = H - S.t, ih = zt - zb;
+  const nAuto = Math.max(1, Math.min(CAB_BAYS_MAX, Math.ceil(W / S.bayMax - 1e-9)));
+  const n = c.n != null ? c.n : nAuto, bw = W / n, bays = [];
+  for (let i = 0; i < n; i++) {
+    const b = cb[i] || {}, t = cabBayType(c, i), x0 = -W / 2 + i * bw, q = { i, t, x0, x1: x0 + bw, w: bw, fronts: [], shelves: [] };
+    q.doorAuto = t === 'open' ? 0 : Math.max(1, Math.ceil(bw / S.doorMax - 1e-9));
+    q.door = b.door != null ? b.door : q.doorAuto;
+    if (t === 'drawer') {
+      q.dzAuto = S.dz;
+      q.dz = Math.max(S.t + 100, Math.min(b.dz != null ? b.dz : S.dz, ih - 100)); // leaves room for the doors above
+      q.ndAuto = Math.max(1, Math.round(q.dz / S.drawerH));
+      q.nd = b.nd != null ? b.nd : q.ndAuto;
+      q.div = K + q.dz - S.t; // fixed board between the drawers and the doors
+    }
+    const s0 = t === 'drawer' ? K + q.dz : zb, s1 = t === 'hang' ? zt - S.hat - S.shelf : zt;
+    if (t === 'hang') { q.hat = zt - S.hat - S.shelf; q.rodZ = q.hat - S.rod; q.nsAuto = 0; q.ns = 0; }
+    else { q.nsAuto = Math.max(0, Math.round((s1 - s0) / S.pitch) - 1); q.ns = b.ns != null ? b.ns : q.nsAuto; q.shelves = cabShelfZ(s0, s1, q.ns, S.shelf); }
+    q.slots = t === 'open' ? 0 : t === 'drawer' ? Math.max(1, q.door) : q.door;
+    bays.push(q);
+  }
+  // fronts: 3 mm between fronts; a run of bays with the same number of fronts gets equal fronts
+  // (front width = (run width − 3 × gaps) ÷ fronts); otherwise each bay is split on its own, the gap centred on the bay line
+  for (let i = 0; i < n;) {
+    if (!bays[i].slots) { i++; continue; }
+    let j = i; while (j + 1 < n && bays[j + 1].slots) j++;
+    const run = bays.slice(i, j + 1), same = run.every(q => q.slots === run[0].slots), edges = [];
+    if (same) {
+      const N = run.length * run[0].slots, R = run[run.length - 1].x1 - run[0].x0, fw = (R - S.gap * (N - 1)) / N;
+      run.forEach((q, k) => { const e = []; for (let m = 0; m < q.slots; m++) { const a = run[0].x0 + (k * q.slots + m) * (fw + S.gap); e.push([a, a + fw]); } edges.push(e); });
+    } else run.forEach((q, k) => {
+      const a0 = q.x0 + (k ? S.gap / 2 : 0), a1 = q.x1 - (k < run.length - 1 ? S.gap / 2 : 0), fw = (a1 - a0 - S.gap * (q.slots - 1)) / q.slots, e = [];
+      for (let m = 0; m < q.slots; m++) { const a = a0 + m * (fw + S.gap); e.push([a, a + fw]); }
+      edges.push(e);
+    });
+    run.forEach((q, k) => {
+      const e = edges[k], dz0 = q.t === 'drawer' ? K + q.dz : K;
+      if (q.door) for (const [a, z] of e) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: H });
+      if (q.t === 'drawer') {
+        const fh = (q.dz - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1];
+        for (let m = 0; m < q.nd; m++) { const z0 = K + m * (fh + S.gap); q.fronts.push({ kind: 'drawer', x0: a, x1: z, z0, z1: z0 + fh }); }
+      }
+    });
+    i = j + 1;
+  }
+  return { W, D, H, K, cH, cD, n, nAuto, bays };
+}
+// every board (and the hanging rods) with its place (mm boxes) and cut size: L × B × T (mm)
+function cabBoards(o) {
+  const S = CAB_SPEC, Y = cabLayout(o), { W, D, H, K, cH, cD } = Y, yb = -D / 2, yf = yb + cD, ys = yb + S.backIn + S.back, out = [];
+  const add = (kind, bay, T, L, B, x0, x1, y0, y1, z0, z1) => out.push({ kind, bay, T, L, B, x0, x1, y0, y1, z0, z1 });
+  for (const q of Y.bays) {
+    const a = q.x0 + S.t, z = q.x1 - S.t, iw = z - a;
+    add('side', q.i, S.t, cH, cD, q.x0, a, yb, yf, K, H);
+    add('side', q.i, S.t, cH, cD, z, q.x1, yb, yf, K, H);
+    add('top', q.i, S.t, iw, cD, a, z, yb, yf, H - S.t, H);
+    add('bottom', q.i, S.t, iw, cD, a, z, yb, yf, K, K + S.t);
+    add('back', q.i, S.back, cH - 2 * S.t + 2 * S.groove, iw + 2 * S.groove, a, z, yb + S.backIn, ys, K + S.t, H - S.t);
+    if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
+    if (q.hat != null) { add('hat', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, q.hat, q.hat + S.shelf); add('rod', q.i, 25, iw, 25, a, z, (ys + yf) / 2 - 12.5, (ys + yf) / 2 + 12.5, q.rodZ - 12.5, q.rodZ + 12.5); }
+    for (const sz of q.shelves) add('shelf', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, sz, sz + S.shelf);
+    for (const f of q.fronts) add(f.kind, q.i, S.t, f.z1 - f.z0, f.x1 - f.x0, f.x0, f.x1, yf + S.doorOff, yf + S.doorOff + S.t, f.z0, f.z1);
+  }
+  add('kick', -1, S.t, W, K, -W / 2, W / 2, yf - S.t, yf, 0, K);
+  return out;
+}
+// boards → parts (cm, centre 0,0, z = bottom). Over PARTS_MAX the backs, then the shelves, are left out of the 3D model
+function cabParts(o) {
+  const col = typeof o.color === 'string' ? o.color : '#b08968', cm = v => partR(v / 10);
+  let parts = cabBoards(o).map(b => {
+    const p = { type: b.kind === 'rod' ? 'cyl' : 'box', name: b.kind + (b.bay >= 0 ? ' ' + (b.bay + 1) : ''), x: cm((b.x0 + b.x1) / 2), y: cm((b.y0 + b.y1) / 2), z: cm(b.z0), w: cm(b.x1 - b.x0), d: cm(b.y1 - b.y0), h: cm(b.z1 - b.z0), color: col };
+    if (b.kind === 'rod') { p.axis = 'x'; p.color = '#c0c4c8'; p.mat = 'chrome'; }
+    return p;
+  });
+  const total = parts.length;
+  for (const k of 'back shelf'.split(' ')) { // backs first, then shelves
+    for (let i = parts.length - 1; i >= 0 && parts.length > PARTS_MAX; i--) if (parts[i].name.split(' ')[0] === k) parts.splice(i, 1);
+  }
+  if (parts.length > PARTS_MAX) parts = parts.slice(0, PARTS_MAX);
+  return { parts, dropped: total - parts.length };
+}
+// commit / load / MCP: cab → parts; returns the item
+function cabSync(o) {
+  if (!o || typeof o !== 'object' || o.cab == null) return o;
+  cleanCab(o);
+  o.parts = cabParts(o).parts;
+  o.pbase = { w: +o.w || 0, d: +o.d || 0, h: +o.h || 0 };
+  o.partsV = PARTS_V;
+  return o;
+}
+/* CAB-PARAM:END */
 /* IFC-IMPORT:BEGIN ---------- IFC içe aktarma (Revit / ArchiCAD / BIM dışa aktarımı) ----------
    Saf JS, bağımlılıksız; DOM'a ve global duruma dokunmaz. ifcToProject(text, opts) bir IFC-SPF
    (ISO 10303-21 / STEP, IFC2x3 ve IFC4) metnini Kat Planı projesine çevirir: katlar
@@ -7592,6 +7734,7 @@ function parts3D(g, o, C) {
 }
 // katalogdaki parçalı öğeler: kimlik → parça üreteci (mkFurn yerleştirirken kopyalar)
 const CAT_PARTS = { billiard: billiardParts };
+const CAT_CAB = { sysWard: 1 }; // 參數化系統櫃 (CAB-PARAM): placed with cab → boards are worked out from the size
 // eğik eşyanın (rx / ry) 2B izi: kutunun — parçalı eşyada parçaların — eğik hâlinin üstten dış zarfı
 function furnTiltPts(f) {
   const M = partRotM(f.rx, f.ry, 0), hw = f.w / 2, hd = f.d / 2, hh = f.h / 2;
@@ -8691,7 +8834,7 @@ function mkOp(def, wall, d) {
   }
   return o;
 }
-function mkFurn(def, x, y, rot = 0) { const o = { id: uid(), type: def.id, name: itemName(def), icon: def.icon, k: def.k, w: def.w, d: def.d, h: def.h, color: def.color, x, y, rot, label: '' }; if (def.k === 'poly' && def.pts) o.pts = JSON.parse(JSON.stringify(def.pts)); if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } if (def.extra) for (const k in def.extra) if (k !== 'pts') o[k] = JSON.parse(JSON.stringify(def.extra[k])); if (o.elev == null && CAT_ELEV[def.id]) o.elev = CAT_ELEV[def.id]; if (o.elev == null && (def.id === 'beam' /* kiriş: tavana asılı */ || LIGHT_DEFS[def.id] && LIGHT_DEFS[def.id].mount === 'ceil')) { o.mount = 'ceil'; o.elev = ceilElev(o, curFloorH()); } if (o.k === 'roof' && !Array.isArray(o.faces)) roofDefaults(o); cleanParts(o); return o; }
+function mkFurn(def, x, y, rot = 0) { const o = { id: uid(), type: def.id, name: itemName(def), icon: def.icon, k: def.k, w: def.w, d: def.d, h: def.h, color: def.color, x, y, rot, label: '' }; if (def.k === 'poly' && def.pts) o.pts = JSON.parse(JSON.stringify(def.pts)); if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } if (def.extra) for (const k in def.extra) if (k !== 'pts') o[k] = JSON.parse(JSON.stringify(def.extra[k])); if (o.elev == null && CAT_ELEV[def.id]) o.elev = CAT_ELEV[def.id]; if (o.elev == null && (def.id === 'beam' /* kiriş: tavana asılı */ || LIGHT_DEFS[def.id] && LIGHT_DEFS[def.id].mount === 'ceil')) { o.mount = 'ceil'; o.elev = ceilElev(o, curFloorH()); } if (o.k === 'roof' && !Array.isArray(o.faces)) roofDefaults(o); if (CAT_CAB[def.id] && o.cab == null) o.cab = cabNew(); cleanParts(o); cabSync(o); return o; }
 // yeni parametrik çatı (#115): beşik, 30°, kiremit; duvarların üstünde (kat yüksekliği); hazır ayarın kendi alanları korunur
 // çatıyı bu kattaki dolu duvarların dış hattına oturt (#115): çatının kendi açısında sınır kutusu (duvar kalınlığı dahil), yükseklik = en yüksek duvar üstü
 function roofFitWalls(o, f = F(), dz = 0) {
@@ -11162,6 +11305,33 @@ function bgFields(inProps = false) {
     + `<label class="f"><span>${L('Konumu kilitle', 'Lock position')}</span><input type="checkbox" data-k="bg" data-p="lock" ${P.bg.lock ? 'checked' : ''}></label>`
     + `<div class="row">${inProps ? '' : `<button class="btn sm" data-act="bgsel">${L('✥ Seç / Taşı', '✥ Select & Move')}</button>`}<button class="btn sm" data-act="bgreset">${L('⌖ Sıfırla (0,0)', '⌖ Reset (0,0)')}</button><button class="btn sm" data-act="calib">${L('⚖️ Ölçeklendir', '⚖️ Calibrate')}</button><button class="btn sm" data-act="bgremove" style="color:var(--danger)">${L('🗑 Kaldır', '🗑 Remove')}</button></div>`;
 }
+/* 參數化系統櫃 paneli (CAB-PARAM): gövde sayısı, her gövdenin türü / kapak / raf / çekmece; elle girilen değer kilitlenir (🔒),
+   "Oto" ölçüden yeniden hesaplar. Değerler mm (levha ölçüleri), eşyanın G / D / Y alanları cm kalır. */
+function cabPanelHtml(o) {
+  const Y = cabLayout(o), c = o.cab, cb = c.bays || [], mm = v => Math.round(v * 10) / 10;
+  const auto = (f, i) => `<button type="button" class="btn sm" data-act="cabauto" data-f="${f}" data-i="${i}" title="${L('Elle girildi; tıklayınca ölçüye göre yeniden otomatik hesaplanır', 'Set by hand; click to work it out from the size again')}">↺ ${L('Oto', 'Auto')}</button>`;
+  const num = (lbl, p, i, v, on, mn, mx) => `<label class="f"><span>${on ? '🔒 ' : ''}${lbl}${on ? ' ' + auto(p, i) : ''}</span><input type="number" data-k="cab" data-p="${p}" data-i="${i}" value="${Math.round(v)}" min="${mn}" max="${mx}" step="1"></label>`;
+  const types = { hang: L('Askılık', 'Hanging rod'), shelf: L('Raflı', 'Shelves'), drawer: L('Çekmece + kapak', 'Drawers + doors'), open: L('Açık raf', 'Open shelves') };
+  let h = `<div class="cabp"><h4>🗄️ ${L('Sistem dolap', 'System cabinet')}</h4>`;
+  h += num(L('Gövde sayısı', 'Bays'), 'n', 0, Y.n, c.n != null, 1, CAB_BAYS_MAX);
+  for (const q of Y.bays) {
+    const b = cb[q.i] || {};
+    h += `<div class="stat"><span>${L(`Gövde ${q.i + 1}`, `Bay ${q.i + 1}`)}</span><b>${mm(q.w)} mm</b></div>`;
+    h += `<label class="f"><span>${L('Tür', 'Type')}</span><select data-k="cab" data-p="t" data-i="${q.i}">${CAB_TYPES.map(t => `<option value="${t}" ${t === q.t ? 'selected' : ''}>${types[t]}</option>`).join('')}</select></label>`;
+    if (q.t !== 'open') h += num(L('Kapak sayısı', 'Doors'), 'door', q.i, q.door, b.door != null, q.t === 'drawer' ? 1 : 0, 4);
+    if (q.t === 'drawer') h += num(L('Çekmece sayısı', 'Drawer count'), 'nd', q.i, q.nd, b.nd != null, 1, 8) + num(L('Çekmece bölümü (mm)', 'Drawer zone (mm)'), 'dz', q.i, q.dz, b.dz != null, 200, 1500);
+    if (q.t !== 'hang') h += num(L('Raf sayısı', 'Shelf count'), 'ns', q.i, q.ns, b.ns != null, 0, 20);
+  }
+  const dw = {}; for (const q of Y.bays) for (const f of q.fronts) if (f.kind === 'door') { const k = mm(f.x1 - f.x0); dw[k] = (dw[k] || 0) + 1; }
+  const dwt = Object.entries(dw).map(([k, n]) => k + ' × ' + n).join(' · ');
+  if (dwt) h += `<div class="stat"><span>${L('Kapak genişliği', 'Door width')}</span><b>${dwt} mm</b></div>`;
+  h += `<div class="stat"><span>${L('Gövde (Y × D)', 'Carcass (H × D)')}</span><b>${mm(Y.cH)} × ${mm(Y.cD)} mm</b></div>`;
+  const r = cabParts(o);
+  h += `<div class="stat"><span>${L('Levha', 'Boards')}</span><b>${cabBoards(o).filter(x => x.kind !== 'rod').length}</b></div>`;
+  if (r.dropped) h += `<div class="stat"><span>⚠</span><b>${L(`3B'de ${r.dropped} parça gösterilmiyor (sınır 64)`, `${r.dropped} boards are left out of the 3D model (limit 64)`)}</b></div>`;
+  h += `<p class="muted" style="margin:0 0 6px">${L('Ölçüler mm. Otomatik değerler eşyanın ölçüsüne uyar; elle girilen kilitlenir (🔒).', 'Sizes in mm. Automatic values follow the item size; a value you type is locked (🔒).')}</p></div>`;
+  return h;
+}
 function renderProps() {
   const el = $('#props'), os = selObjs(), bi = $('#bInspect');
   syncTouchBar();
@@ -11329,7 +11499,9 @@ function renderProps() {
         + `<div class="row"><button class="btn sm" data-act="stairwmode" title="${L('Hizalarken genişlik: boşluğa / kapıya eşit ya da merdivenin kendi genişliği (yerleştirirken S)', 'Width when aligning: fill the gap / door, or keep the stair width (S while placing)')}">↔ ${stairWidthMode() === 'fit' ? L('Genişlik: boşluğa eşit', 'Width: fit to space') : L('Genişlik: serbest', 'Width: free')}</button></div>`
         + (P.floors[fi + 1] && stairVoidOf(o) ? `<div class="stat"><span>${L('Üst katta boşluk', 'Stairwell above')}</span><b style="color:#16a34a">✓ ${L('merdiveni izler', 'follows the stair')}</b></div>` : '');
     }
-    if (Array.isArray(o.parts) && o.parts.length && n === 1) { // çok parçalı mobilya: parça sayısı + doğrulama (düzenleme şimdilik MCP / JSON ile)
+    if (o.cab && n === 1) h += cabPanelHtml(o); // 參數化系統櫃 (CAB-PARAM)
+    else if (o.type === 'sysWard' && !(Array.isArray(o.parts) && o.parts.length) && n === 1) h += `<div class="row"><button class="btn sm" data-act="cabon" title="${L('Gövde, kapak, raf ve çekmeceler ölçüye göre hesaplanır', 'Boards, doors, shelves and drawers are worked out from the size')}">🗄️ ${L('Parametrik sistem dolaba çevir', 'Make it a parametric cabinet')}</button></div>`;
+    if (Array.isArray(o.parts) && o.parts.length && !o.cab && n === 1) { // çok parçalı mobilya: parça sayısı + doğrulama (düzenleme şimdilik MCP / JSON ile)
       const v = validateParts(o);
       h += `<div class="stat" title="${L('Bu mobilya parçalardan oluşur; ölçüleri değiştirince parçalar birlikte ölçeklenir', 'This item is built from parts; resizing it scales the parts with it')}"><span>🧩 ${L('Parçalar', 'Parts')}</span><b style="color:${v.ok ? '#16a34a' : 'var(--danger)'}">${v.count}${v.ok ? '' : ' ⚠'}</b></div>`;
     }
@@ -11544,7 +11716,7 @@ function propsTidy(el, k) {
   const basic = PROPS_BASIC[k]; if (!basic) return;
   const isBasic = n => {
     if (n === h3 || n === pin || n.tagName === 'H3') return true;
-    if (n.classList && (n.classList.contains('stat') || n.classList.contains('swatches') || n.classList.contains('lockline'))) return true;
+    if (n.classList && (n.classList.contains('stat') || n.classList.contains('swatches') || n.classList.contains('lockline') || n.classList.contains('cabp'))) return true;
     const f = n.matches && n.matches('label.f') ? n.querySelector('[data-p]') : null;
     return !!(f && basic.includes(f.dataset.p));
   };
@@ -11759,6 +11931,18 @@ function applyProp(t, final) {
   if (k === 'ui' && p === 'oneSidedResize') { ui.oneSidedResize = !!v; return; }
   if (k === 'layer') { layersVis[p] = v; render(); if (p === 'underlay') renderProps(); return; }
   if (k === 'ul') { if (p === 'op') underlay.op = clamp(v / 100, 0.1, 0.5); else { underlay.floor = v; renderProps(); } render(); return; }
+  if (k === 'cab') { // 參數化系統櫃: elle girilen değer kilitlenir (CAB-PARAM)
+    const o = selObjs()[0]?.o; if (!o || !o.cab) return;
+    const c = o.cab, i = Math.max(0, Math.min(CAB_BAYS_MAX - 1, +t.dataset.i || 0));
+    if (p === 'n') c.n = clamp(Math.round(+v || 1), 1, CAB_BAYS_MAX);
+    else {
+      while (c.bays.length <= i) c.bays.push({ t: cabBayType(c, c.bays.length) });
+      const b = c.bays[i];
+      if (p === 't') { if (CAB_TYPES.includes(v)) { b.t = v; delete b.door; delete b.ns; delete b.nd; delete b.dz; } } // yeni tür: kendi otomatik değerleriyle başlar
+      else if (['door', 'ns', 'nd', 'dz'].includes(p)) b[p] = +v;
+    }
+    cabSync(o); render(); if (ui.view3d && T3) schedBuild3D(); if (final) { commit(); renderProps(); } return;
+  }
   if (k === 'hp') { // eğim noktasının kotu (cm)
     const o = selObjs()[0]?.o, q = o && o.hp && o.hp[+t.dataset.i]; if (!q) return;
     q.z = Math.round(clamp(+v || 0, -SURF_Z_MAX, SURF_Z_MAX) * 10) / 10;
@@ -11881,6 +12065,7 @@ function applyProp(t, final) {
     else if (k === 'furn' && (p === 'w' || p === 'd')) { const v0 = Math.max(5, v), old = +o[p] || v0; o[p] = v0; if ((o.k === 'poly' || o.k === 'roof') && Array.isArray(o.pts) && old > 0) o.pts = o.pts.map(q => p === 'w' ? ({ x: Math.round(q.x * (v0 / old) * 10) / 10, y: q.y }) : ({ x: q.x, y: Math.round(q.y * (v0 / old) * 10) / 10 })); }
     else o[p] = v;
     if (k === 'furn' && isParamRoof(o)) cleanRoof(o); // sınırlar + yükseklik (#115)
+    if (k === 'furn' && o.cab && ['w', 'd', 'h', 'color'].includes(p)) cabSync(o); // 參數化系統櫃: levhalar yeni ölçüden
   }
   render();
   if (ui.view3d && T3) {
@@ -11890,7 +12075,7 @@ function applyProp(t, final) {
   if (final && k === 'op' && ['w', 'h', 'sill'].includes(p)) os.forEach(x => rememberOpSize(x.o));
   if (final && k === 'draft' && ['w', 'dash', 'color'].includes(p)) draftUi()[p] = v; // sonraki çizim aynı stille başlar
   if (k === 'zone') { for (const { o } of os) if (o.zt) cleanZone(o); if (p === 'zt') ui.zoneT = v; if (final && (p === 'zt' || p === 'color')) { commit(); return renderProps(); } } // arsa / dış zemin (#150): varsayılanlar düşer, son tür hatırlanır
-  if (final) { commit(); if (['type', 'mat', 'floor', 'len', 'deg', 'pivot', 'wt', 'acc', 'bel', 'belMat', 'belCol', 'mul', 'mulN', 'stepN', 'stairType', 'railing', 'rampType', 'roofType', 'ridgeDir', 'pitch', 'th', 'hip'].includes(p) || (k === 'furn' && (p === 'rx' || p === 'ry')) || (k === 'furn' && os.some(x => x.o.k === 'stairs' || x.o.k === 'ramp') && ['h', 'w', 'd'].includes(p)) || ((k === 'wall' || k === 'slab') && p === 'color') || (k === 'draft' && ['closed', 'fill', 'r'].includes(p))) renderProps(); }
+  if (final) { commit(); if (['type', 'mat', 'floor', 'len', 'deg', 'pivot', 'wt', 'acc', 'bel', 'belMat', 'belCol', 'mul', 'mulN', 'stepN', 'stairType', 'railing', 'rampType', 'roofType', 'ridgeDir', 'pitch', 'th', 'hip'].includes(p) || (k === 'furn' && (p === 'rx' || p === 'ry')) || (k === 'furn' && os.some(x => x.o.k === 'stairs' || x.o.k === 'ramp' || x.o.cab) && ['h', 'w', 'd'].includes(p)) || ((k === 'wall' || k === 'slab') && p === 'color') || (k === 'draft' && ['closed', 'fill', 'r'].includes(p))) renderProps(); }
 }
 $('#props').addEventListener('input', e => { if (e.target.dataset.p && e.target.type !== 'checkbox') applyProp(e.target, false); });
 $('#props').addEventListener('change', e => { if (e.target.dataset.p) { applyProp(e.target, true); if (e.target.dataset.k === 'layer') renderProps(); } });
@@ -11907,7 +12092,21 @@ function onPropsClick(e) {
   if (a === 'del') return deleteSel();
   if (a === 'savepreset') return savePresetSel();
   if (a === 'storepub') return storePublishSel();
-  if (a === 'parts') { if (os.length === 1 && os[0].kind === 'furn') pbStart(os[0].o); return; }
+  if (a === 'parts') {
+    if (os.length !== 1 || os[0].kind !== 'furn') return;
+    const o = os[0].o;
+    if (o.cab) { // stüdyo serbest parça düzenler: parametrik dolap biter (onaylanırsa)
+      askConfirm(L('Stüdyoda düzenlenince dolap parametrik olmaktan çıkar: ölçü değişince levhalar artık yeniden hesaplanmaz. Devam edilsin mi?', 'Editing in the studio ends the parametric cabinet: the boards are no longer worked out again when the size changes. Continue?'), { title: L('Sistem dolap', 'System cabinet'), ok: L('Stüdyoda düzenle', 'Edit in studio') }).then(ok => { if (ok !== true || !o.cab) return; delete o.cab; commit(); refresh(); pbStart(o); });
+      return;
+    }
+    pbStart(o); return;
+  }
+  if (a === 'cabauto' || a === 'cabon') { // 參數化系統櫃: kilidi kaldır / eski sistem dolabı parametrik yap
+    const o = os.length === 1 && os[0].kind === 'furn' ? os[0].o : null; if (!o) return;
+    if (a === 'cabon') { if (o.cab) return; o.cab = cabNew(); }
+    else { if (!o.cab) return; const fk = b.dataset.f, bay = o.cab.bays[+b.dataset.i || 0]; if (fk === 'n') delete o.cab.n; else if (bay && ['door', 'ns', 'nd', 'dz'].includes(fk)) delete bay[fk]; }
+    cabSync(o); commit(); refresh(); if (ui.view3d && T3) schedBuild3D(); return;
+  }
   if (a === 'opcolreset') { os.forEach(x => { if (x.kind === 'op') { delete x.o.color; delete x.o.frameCol; } }); commit(); refresh(); if (ui.view3d && T3) schedBuild3D(); return; }
   if (a === 'texadd') { ui.txWall = 0; return openTexDialog(); }
   if (a === 'axgrid') return axisGridPrompt();
@@ -12101,7 +12300,7 @@ function onPropsClick(e) {
    tip değildir. Kapı açılış yönü (side) kaydedilir ama yerleştirirken imlecin tarafını izler (duvar yönü
    her duvarda farklıdır); S ile çevrilir. #41 alanları (mat, color, frameCol, glass) da taşınır. */
 const PRESET_OP_EXTRA = ['mat', 'color', 'frameCol', 'glass'];
-const PRESET_FURN_EXTRA = ['roofType', 'pitch', 'ridge', 'ridgeDir', 'hip', 'over', 'th', 'rmat', 'stepN', 'stairType', 'railing', 'rs', 'rampType', 'pts', 'faces', 'fbase', 'parts', 'pbase', 'partsV', 'elev', 'lon', 'lm', 'lk', 'lcol', 'beam', 'mount', 'rx', 'ry'];
+const PRESET_FURN_EXTRA = ['roofType', 'pitch', 'ridge', 'ridgeDir', 'hip', 'over', 'th', 'rmat', 'stepN', 'stairType', 'railing', 'rs', 'rampType', 'pts', 'faces', 'fbase', 'parts', 'pbase', 'partsV', 'cab', 'elev', 'lon', 'lm', 'lk', 'lcol', 'beam', 'mount', 'rx', 'ry'];
 const clonePlain = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 function presetFromObj(kind, o, name) {
   const p = { id: uid(), name: String(name).slice(0, 60), kind };
@@ -22897,7 +23096,7 @@ function furn3D(g, o, C) {
     case 'dresser': case 'night': case 'shelf': case 'bookcase': {
       if (o.type === 'dresser' || o.type === 'night') {
         bb(w, h * 0.96, d, sh(-0.06), 0, h * 0.02, 0, 0, ed);
-        const nd = Math.max(2, Math.round(h / 28));
+        const nd = Math.max(2, Math.round(h / 30)); // çekmece ≈ 30 cm (Gary, 2026-12-14)
         for (let i = 0; i < nd; i++) {
           const dh = (h * 0.9) / nd;
           bb(w * 0.9, dh * 0.84, 2, sh(0.05), 0, h * 0.05 + i * dh + dh * 0.08, d / 2 + 1);
