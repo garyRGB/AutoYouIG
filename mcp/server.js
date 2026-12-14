@@ -2639,6 +2639,9 @@ function dxfToProject(text, opts = {}) {
   const ents = group(sec.ENTITIES || []);
   // her üst düzey nesnenin kaynak tutamacı (DXF 5); tutamaçsız olanlar sıra numarasıyla (#i). Ondan doğan ilkeller ve bloklar bunu taşır
   ents.forEach((r, i) => { r.h0 = String(dxfGet(r, 5, '')).trim().toUpperCase() || '#' + i; });
+  // bu uygulamanın CAD'e yazdığı 3B bilgisi (XDATA): eşyalar doğrudan geri gelir (çizgileri çizim sayılmaz), duvar / kapı bilgisi sonra eşleşir
+  const xd = new Map();
+  for (const r of ents) { const e = dxfXRead(r); if (!e.length) continue; xd.set(r.h0, e); if (e.some(x => x.k === 'F')) r.xf = e.filter(x => x.k === 'F'); }
   let curH = null;
   // --- ilkel nesneler (DXF birimi, WCS): pl (çoklu çizgi), arc, circ, text, dim, fill; ins (kapı / pencere / mobilya bloğu)
   const prims = [], inserts = [], mlines = [];
@@ -2736,6 +2739,7 @@ function dxfToProject(text, opts = {}) {
     for (const r of list) {
       if (prims.length >= W) { stats.truncated++; return; }
       if (depth === 0 && r.h0) curH = r.h0;
+      if (depth === 0 && r.xf) continue;              // XDATA'lı eşya: aşağıda doğrudan
       if (dxfNum(r, 60, 0) === 1) continue;           // görünmez
       if (depth === 0 && dxfNum(r, 67, 0) === 1) continue; // kâğıt alanı
       const T = r.type, z = dxfNum(r, 38, 0), skip = t => { if (!ctx.measure) skipT(t); };
@@ -3098,6 +3102,13 @@ function dxfToProject(text, opts = {}) {
   }
   // --- mobilya (katalogla eşleşen bloklar)
   const furn = [];
+  for (const r of ents) for (const e of r.xf || []) {
+    const o = dxfXFields(e.o); let c = e.c;
+    if (r.type === 'INSERT' && r.xf.length === 1) { c = [dxfNum(r, 10), dxfNum(r, 20)]; o.rot = r1(((-dxfNum(r, 50, 0) % 360) + 360) % 360); }
+    if (!Array.isArray(c) || !c.every(Number.isFinite)) continue;
+    const q = P2(c); o.id = uid(); o.x = q.x; o.y = q.y;
+    furn.push(own(withLayer(o, style(r, { layer: '', col: null, dash: null, lw: -3 })), [r.h0]));
+  }
   for (const ins of insOut.slice().sort((a, b) => (b.to - b.from) - (a.to - a.from))) {
     if (ins.used || ins.kind || !ins.ck || !cat || prims.slice(ins.from, ins.to).some(p => used.has(p))) continue;
     let w = ins.w, d = ins.d; if (!(w >= 10 && d >= 10 && w <= 2000 && d <= 2000)) continue;
@@ -3247,20 +3258,75 @@ function dxfToProject(text, opts = {}) {
   const floor = { id: uid(), name: tr('Zemin Kat', 'Ground Floor'), walls, ops, furn, rooms, slabs: [], voids: [], sections: [], axes: [], dims, texts: keepTexts, sketches: [], drafts, groups: groups.filter(g => liveGroups.has(g.id)), cadOrigin: { x: sx0, y: sy0 }, cadUnits: stats.units, slabFloor: 'none', slabColor: null };
   // --- CAD bağlantısı: her nesnenin kaynak DXF tutamaçları ve imzası. CAD'e dönüşte yalnız imzası değişen nesnelerin
   // kaynakları yeniden yazılır; kimseye ait olmayan nesneler (çerçeve, Gary'nin ölçü / yazı katmanları …) olduğu gibi kalır
+  const toCad = p => [(p.x + sx0) / sc, -(p.y + sy0) / sc], dd = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const xdApply = (list, kind, far) => {
+    for (const o of list) {
+      let best = null, bd = Infinity;
+      for (const h of o._src || []) for (const e of xd.get(h) || []) if (e.k === kind) { const d = far(o, e); if (d < bd) { bd = d; best = e; } }
+      if (best && bd * sc < 5) Object.assign(o, dxfXFields(best.o));
+    }
+  };
+  const wallById = new Map(walls.map(w => [w.id, w]));
+  xdApply(walls, 'W', (w, e) => { const a = toCad(w.a), b = toCad(w.b); return Array.isArray(e.a) && Array.isArray(e.b) ? Math.min(dd(a, e.a) + dd(b, e.b), dd(a, e.b) + dd(b, e.a)) / 2 : Infinity; });
+  xdApply(ops, 'O', (o, e) => {
+    const w = wallById.get(o.wall); if (!w || !Array.isArray(e.c)) return Infinity;
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+    return dd(toCad({ x: w.a.x + (w.b.x - w.a.x) / L * o.d, y: w.a.y + (w.b.y - w.a.y) / L * o.d }), e.c);
+  });
   const cadBase = {}, owned = new Set();
   for (const k of DXF_CAD_KINDS) for (const o of floor[k]) {
     const hs = o._src ? [...o._src] : []; delete o._src; for (const h of hs) owned.add(h);
-    cadBase[o.id] = { k, h: hs, s: dxfCadSig(o) };
+    cadBase[o.id] = dxfCadEntry(k, o, hs);
   }
   // okunan ama hiçbir nesneye geçmeyen kaynaklar (çok kısa çizgi, sınırı aşan çizim …): CAD'e dönüşte dokunulmaz
   const lost = [...new Set(prims.filter(p => p.hd && !owned.has(p.hd)).map(p => p.hd))];
-  floor.cad = { v: 1, sc, ox: sx0, oy: sy0, units: stats.units, n: ents.length, base: cadBase, lost };
+  floor.cad = { v: 2, sc, ox: sx0, oy: sy0, units: stats.units, n: ents.length, base: cadBase, lost };
   const project = { v: 2, name, grid: 10, gridType: 'square', wallT, wallH, bg: null, lib: { shapes: [] }, textures: [], floors: [floor] };
   if (layersOut.length > 1) { project.layers = layersOut; project.activeLayer = '0'; }
   return { project, stats };
 }
 // CAD bağlantısının izlediği nesne türleri (kat dizileri)
 const DXF_CAD_KINDS = ['walls', 'ops', 'furn', 'rooms', 'texts', 'dims', 'drafts'];
+// CAD çiziminde görünen alanlar: yalnız bunlar değiştiyse CAD'deki çizgiler değişir; geri kalanı (yükseklik, malzeme …) yalnız XDATA'ya yazılır
+const DXF_CAD_2D = { walls: ['a', 'b', 't', 'wt', 'layer'], ops: ['wall', 'd', 'w', 'type', 'flip', 'side', 'layer'], rooms: ['pts', 'name', 'layer'] };
+const DXF_CAD_3D = { furn: ['h', 'elev', 'mount', 'label', 'name'] };
+function dxfCad2D(k, o) {
+  const r = {};
+  if (DXF_CAD_2D[k]) { for (const f of DXF_CAD_2D[k]) if (o[f] !== undefined) r[f] = o[f]; }
+  else { const skip = DXF_CAD_3D[k] || []; for (const f of Object.keys(o)) if (!skip.includes(f)) r[f] = o[f]; }
+  return dxfCadSig(r);
+}
+// içe aktarmadaki konum: duvar ekseni ve kalınlığı, kapı / pencerenin duvardaki yeri (CAD'e dönüşte çizgiler bundan taşınır)
+function dxfCadGeo(k, o) {
+  if (k === 'walls' && o.a && o.b) return { a: { x: +o.a.x, y: +o.a.y }, b: { x: +o.b.x, y: +o.b.y }, t: +o.t || 0 };
+  if (k === 'ops') return { wall: o.wall, d: +o.d || 0, w: +o.w || 0, type: o.type || '', flip: o.flip ? 1 : 0, side: o.side < 0 ? -1 : 1 };
+  return undefined;
+}
+function dxfCadEntry(k, o, hs) {
+  const e = { k, h: hs, s: dxfCadSig(o), s2: dxfCad2D(k, o) }, g = dxfCadGeo(k, o);
+  if (g) e.g = g;
+  return e;
+}
+// XDATA: uygulama adı DXF_XAPP; her kayıt "#" ile başlayan, "+" ile süren 1000 dizgilerinde bir JSON ({ k: W | O | F, … })
+const DXF_XAPP = 'AUTOYOUIG';
+function dxfXRead(r) {
+  const parts = []; let on = false;
+  for (const [c, v] of r.g || []) {
+    if (c === 1001) { on = String(v).trim().toUpperCase() === DXF_XAPP; continue; }
+    if (!on || c !== 1000) continue;
+    const s = String(v).replace(/\\U\+([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (s[0] === '#') parts.push(s.slice(1)); else if (s[0] === '+' && parts.length) parts[parts.length - 1] += s.slice(1);
+  }
+  const out = [];
+  for (const s of parts) { try { const e = JSON.parse(s); if (e && typeof e === 'object' && typeof e.k === 'string') out.push(e); } catch (_) { /* bozuk kayıt: yok say */ } }
+  return out;
+}
+// XDATA'dan nesneye geçen alanlar: kimlik, katman ve grup bu dosyanın kendi değerleri
+function dxfXFields(o) {
+  const r = {};
+  if (o && typeof o === 'object') for (const k of Object.keys(o)) if (!['id', 'layer', 'grp', '_src', '__proto__', 'constructor', 'prototype'].includes(k)) r[k] = o[k];
+  return r;
+}
 // nesne imzası: kimlik dışındaki tüm alanlar, anahtar sırasından bağımsız (FNV-1a + uzunluk)
 function dxfCadSig(o) {
   const st = v => v && typeof v === 'object'
@@ -3296,7 +3362,8 @@ function dxfCadDiff(floor) {
 // yüklenen projede imzaları yeniler (uygulama nesneleri açılışta düzenler; içe aktarmanın ilk hâli "değişmedi" sayılsın)
 function dxfCadRebase(floor) {
   const base = floor && floor.cad && floor.cad.base; if (!base) return false;
-  for (const k of DXF_CAD_KINDS) for (const o of floor[k] || []) if (o && base[o.id] && base[o.id].k === k) base[o.id].s = dxfCadSig(o);
+  for (const k of DXF_CAD_KINDS) for (const o of floor[k] || []) if (o && base[o.id] && base[o.id].k === k) base[o.id] = dxfCadEntry(k, o, base[o.id].h);
+  floor.cad.v = 2;
   return true;
 }
 // Kapı / pencere açıklığı: duvar boyunca [s0, s1] (cm, a ucundan); yay varsa menteşe ucu ve açılma yönü ondan
