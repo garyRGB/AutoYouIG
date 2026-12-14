@@ -59,18 +59,72 @@ function safeStore(name) {
 const localStorage = safeStore('localStorage');
 const sessionStorage = safeStore('sessionStorage');
 
-/* ---------- Dil (i18n: TR / EN) ---------- */
+/* ---------- Dil (i18n: TR / EN / 中文) ---------- */
+// zh (Traditional Chinese, Taiwan) rides on the English texts: isEN() is true for it too, and every English
+// text is looked up in the English → 中文 dictionary of i18n-zh.js (globalThis.I18N_ZH). A text the dictionary
+// lacks stays English; without i18n-zh.js (tests, an old cache) zh simply shows English.
+const LANGS = ['tr', 'en', 'zh'];
 let lang = (() => {
   try {
     const s = localStorage.getItem('fp_lang');
-    if (s === 'tr' || s === 'en') return s;
+    if (LANGS.includes(s)) return s;
   } catch (e) { }
-  return /^tr\b/i.test((typeof navigator !== 'undefined' && navigator.language) || '') ? 'tr' : 'en';
+  const nl = (typeof navigator !== 'undefined' && navigator.language) || '';
+  return /^tr\b/i.test(nl) ? 'tr' : /^zh\b/i.test(nl) ? 'zh' : 'en';
 })();
 units = localStorage.getItem('fp_units') === 'imperial' ? 'imperial' : 'metric'; // #194
-const isEN = () => lang === 'en';
-const L = (tr, en) => (lang === 'en' ? en : tr);
-const itemName = d => (lang === 'en' && d.en ? d.en : d.name);
+const isEN = () => lang !== 'tr';
+const isZH = () => lang === 'zh';
+const zhDict = () => (typeof globalThis !== 'undefined' && globalThis.I18N_ZH) || null;
+// Pattern keys ("“{0}” added …") are compiled once into regexes; results (hits and misses) are cached.
+let zhPats = null;
+const zhCache = new Map();
+function zhPatterns(D) {
+  if (zhPats && zhPats.D === D) return zhPats.list;
+  const list = [];
+  for (const k of Object.keys(D)) {
+    if (!/\{\d+\}/.test(k)) continue;
+    const order = [];
+    const src = k.split(/(\{\d+\})/).map(part => {
+      const m = /^\{(\d+)\}$/.exec(part);
+      if (m) { order.push(+m[1]); return '([\\s\\S]*?)'; }
+      return part.replace(/\{\{/g, '{').replace(/\}\}/g, '}').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('');
+    const fixed = k.replace(/\{\d+\}/g, '').length;
+    list.push({ re: new RegExp('^' + src + '$'), order, out: D[k], fixed });
+  }
+  list.sort((a, b) => b.fixed - a.fixed); // the most specific pattern wins
+  zhPats = { D, list };
+  return list;
+}
+function zhT(s) {
+  if (typeof s !== 'string' || !s) return s;
+  const D = zhDict(); if (!D) return s;
+  if (Object.prototype.hasOwnProperty.call(D, s)) return D[s];
+  const c = zhCache.get(s); if (c !== undefined) return c;
+  let r = s;
+  for (const p of zhPatterns(D)) {
+    const m = p.re.exec(s); if (!m) continue;
+    const vals = {}; p.order.forEach((n, i) => { vals[n] = m[i + 1]; });
+    r = p.out.replace(/\{(\d+)\}/g, (x, n) => (n in vals ? vals[n] : x)).replace(/\{\{/g, '{').replace(/\}\}/g, '}');
+    break;
+  }
+  if (zhCache.size > 4000) zhCache.clear();
+  zhCache.set(s, r);
+  return r;
+}
+const tz = s => (lang === 'zh' ? zhT(s) : s); // an English text (from an *_EN table or an isEN() branch) in the UI language
+const L = (tr, en) => (lang === 'tr' ? tr : lang === 'zh' ? zhT(en) : en);
+const itemName = d => (lang === 'tr' || !d.en ? d.name : tz(d.en));
+const langLocale = () => (lang === 'tr' ? 'tr-TR' : lang === 'zh' ? 'zh-TW' : 'en-US');
+// an { key: English text } table in the UI language (zh: translated copy, cached per table)
+const tzMapCache = new WeakMap();
+function tzMap(o) {
+  if (lang !== 'zh' || !o || typeof o !== 'object') return o;
+  let c = tzMapCache.get(o); if (c && c.D === zhDict()) return c.v;
+  const v = Array.isArray(o) ? o.map(x => tz(x)) : Object.fromEntries(Object.entries(o).map(([k, x]) => [k, tz(x)]));
+  tzMapCache.set(o, { D: zhDict(), v }); return v;
+}
 
 /* ---------- Katalog ---------- */
 // [id, kategori, ad, genişlik, derinlik, yükseklik(3B), ikon, şekil, renk, ad_en]
@@ -367,7 +421,7 @@ const FLOORS = { none: 'Düz renk', wood: 'Parke', tile: 'Fayans', carpet: 'Hal�
 const FLOORS_EN = { none: 'Solid color', wood: 'Wood parquet', tile: 'Tile', carpet: 'Carpet', marble: 'Marble', concrete: 'Polished concrete', stone: 'Outdoor stone', grass: 'Grass', water: 'Water', gravel: 'Gravel', deck: 'Wood deck', asphalt: 'Asphalt', glass: 'Glass floor' };
 // Duvar boyası paleti (issue #12): [hex, TR, EN]
 const PAINTS = [['#ffffff', 'Beyaz', 'White'], ['#f5f1e8', 'Kırık beyaz', 'Off-white'], ['#d6d3d1', 'Açık gri', 'Light grey'], ['#e7d8bf', 'Bej', 'Beige'], ['#b7c4a8', 'Adaçayı', 'Sage'], ['#9fb7c9', 'Gök mavisi', 'Sky blue'], ['#2f4058', 'Gece mavisi', 'Midnight blue'], ['#c8826b', 'Kiremit', 'Terracotta']];
-const getFloors = () => (lang === 'en' ? FLOORS_EN : FLOORS);
+const getFloors = () => (isEN() ? tzMap(FLOORS_EN) : FLOORS);
 const ROOMCOL = ['#bfdbfe', '#fde68a', '#bbf7d0', '#fecaca', '#e9d5ff', '#fed7aa', '#a5f3fc', '#fbcfe8'];
 
 /* ---------- Proje durumu ---------- */
@@ -8708,7 +8762,7 @@ function roofFromPts(pts) {
 function roofDefaults(o) { if (!ROOF_TYPES[o.roofType]) o.roofType = 'gable'; if (o.pitch == null && o.roofType !== 'flat') o.pitch = 30; if (o.over == null) o.over = o.roofType === 'flat' ? 0 : 50; if (o.th == null) o.th = 20; if (!o.rmat) o.rmat = o.roofType === 'flat' ? 'concrete' : 'tile'; if (o.elev == null) o.elev = curFloorH(); if (!o.color || o.color === BYID.roof.color) o.color = ROOF_MAT_COL[o.rmat] || o.color; o.icon = ''; o.h = roofHeight(o); return o; }
 function mkRoom(pts, name) {
   const n = F().rooms.length;
-  return { id: uid(), name: name || L('Oda ', 'Room ') + (n + 1), color: ROOMCOL[n % ROOMCOL.length], floor: 'none', pts };
+  return { id: uid(), name: name || roomDefaultName(n + 1), color: ROOMCOL[n % ROOMCOL.length], floor: 'none', pts };
 }
 // Serbest döşeme (issue #22): t = kalınlık (cm), off = kot farkı (cm, eksi = daha alçak)
 // dış zemin (#150): son seçilen tür (ui.zoneT) — ilk çizim arsa sınırı değilse çim
@@ -9235,7 +9289,7 @@ $('#shapeBar').addEventListener('change', e => { const t = e.target; if (t.datas
 function buildTools() {
   $('#tools').innerHTML = TOOLS.map(t => {
     if (!t) return '<div class="tdiv"></div>';
-    const lbl = isEN() ? t[4] : t[2];
+    const lbl = isEN() ? tz(t[4]) : t[2];
     return `<button class="tool" data-tool="${t[0]}" title="${lbl}${t[3] ? ` (${t[3]})` : ''}"><span>${t[1]}</span><small>${lbl}</small></button>`;
   }).join('');
 }
@@ -9244,8 +9298,8 @@ function updateTools() {
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === ui.btn));
   $('#hud').textContent = ui.view3d
     ? (tool === 'place' && placing ? L('3B yerleştirme: Tık: yerleştir • R: döndür • Shift: serbest • Sürükle: döndür / bak • Esc: bitir • ', '3D placing: Click: place • R: rotate • Shift: free • Drag: orbit / look • Esc: done • ')
-      : fp3DOn() ? ((isEN() ? HINTS_EN : HINTS)[ui.btn === 'railing' ? 'railing' : tool] || '') + L(' • Sağ sürükle: kaydır • Esc: aracı bitir • ', ' • Right-drag: pan • Esc: end tool • ') : '') + L('3B Gezinme: WASD / Oklar: Hareket • Q/E: Yükseklik • Shift: Hızlı • Fare: Döndür / Yakınlaştır • Ctrl+Z: Geri al • Del: Sil • Esc: Seçimi temizle', '3D View: WASD / Arrows: Move • Q/E: Up/Down • Shift: Fast • Mouse: Orbit / Zoom • Ctrl+Z: Undo • Del: Delete • Esc: Deselect')
-    : ((isEN() ? HINTS_EN : HINTS)[ui.btn === 'railing' ? 'railing' : tool] || '');
+      : fp3DOn() ? ((isEN() ? tzMap(HINTS_EN) : HINTS)[ui.btn === 'railing' ? 'railing' : tool] || '') + L(' • Sağ sürükle: kaydır • Esc: aracı bitir • ', ' • Right-drag: pan • Esc: end tool • ') : '') + L('3B Gezinme: WASD / Oklar: Hareket • Q/E: Yükseklik • Shift: Hızlı • Fare: Döndür / Yakınlaştır • Ctrl+Z: Geri al • Del: Sil • Esc: Seçimi temizle', '3D View: WASD / Arrows: Move • Q/E: Up/Down • Shift: Fast • Mouse: Orbit / Zoom • Ctrl+Z: Undo • Del: Delete • Esc: Deselect')
+    : ((isEN() ? tzMap(HINTS_EN) : HINTS)[ui.btn === 'railing' ? 'railing' : tool] || '');
   $('#hud').style.display = ui.viewElev ? 'none' : '';
   cv.style.cursor = tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
   document.querySelectorAll('#items .item').forEach(el => el.classList.toggle('on', !!placing && el.dataset.id === (el.dataset.type === 'pre' || el.dataset.type === 'store' ? placing.def.preset : !placing.def.preset && placing.def.id)));
@@ -9546,7 +9600,7 @@ function idsAt(clientX, clientY) {
 }
 function objLabel(id) {
   const fd = find(id) || findAnyFloor(id); if (!fd) return id;
-  const o = fd.o, k = (isEN() ? KIND_EN : KIND_TR)[fd.kind] || fd.kind;
+  const o = fd.o, k = (isEN() ? tzMap(KIND_EN) : KIND_TR)[fd.kind] || fd.kind;
   const nm = fd.kind === 'furn' ? (o.label || (BYID[o.type] ? itemName(BYID[o.type]) : o.name))
     : fd.kind === 'room' || fd.kind === 'slab' || fd.kind === 'void' || fd.kind === 'section' || fd.kind === 'axis' ? o.name : fd.kind === 'text' ? o.text
     : fd.kind === 'wall' ? fmtLen(wLen(o)) : fd.kind === 'op' ? o.type : '';
@@ -9775,7 +9829,7 @@ const OBJ_ACTIONS = [
     when: c => c.k === 'furn' && c.n === 1 && c.o && c.o.k === 'stairs',
     run: c => {
       const o = c.os[0] && c.os[0].o; if (!o || o.k !== 'stairs') return;
-      if (!P.floors[fi + 1]) P.floors.push(newFloor(L('Kat ', 'Floor ') + P.floors.length));
+      if (!P.floors[fi + 1]) P.floors.push(newFloor(floorDefaultName(P.floors.length)));
       const up = P.floors[fi + 1], cp = JSON.parse(JSON.stringify(o));
       cp.id = uid(); delete cp.grp; delete cp.lock; delete cp.elev; stairDefaults(cp, floorPitch(fi + 1)); cp.d = o.d;
       up.furn.push(cp); linkStairVoid(o);
@@ -11128,11 +11182,11 @@ function renderProps() {
     const gs = os.filter(x => GROUPABLE[x.kind]);
     const grp = gs.length >= 2 ? groupBtnHtml(gs) : '';
     const ungrp = gs.some(x => x.o.grp) ? `<div class="row"><button class="btn sm" data-act="ungroup">📦✕ ${L('Grubu çöz', 'Ungroup')}</button></div>` : '';
-    const kc = kinds.map(kk => `<button class="btn sm" data-selkind="${kk}" title="${L('Yalnız bunları seç', 'Select only these')}">${(isEN() ? KIND_EN : KIND_TR)[kk] || kk} <b>${os.filter(x => x.kind === kk).length}</b></button>`).join('');
+    const kc = kinds.map(kk => `<button class="btn sm" data-selkind="${kk}" title="${L('Yalnız bunları seç', 'Select only these')}">${(isEN() ? tzMap(KIND_EN) : KIND_TR)[kk] || kk} <b>${os.filter(x => x.kind === kk).length}</b></button>`).join('');
     el.innerHTML = `<h3>${os.length} ${L('nesne seçili', 'objects selected')}</h3><div class="row pkinds">${kc}</div><p class="muted">${L('Taşımak için sürükle, silmek için Del. Bir türe tıkla: yalnız onları seç.', 'Drag to move, press Del to delete. Click a kind to select only those.')}</p>${grp}${ungrp}${variantUIHtml()}${acts()}${hiddenPanelHtml(true)}`; propsTidy(el, 'multi'); return;
   }
   const k = kinds[0], o = os[0].o, n = os.length;
-  let h = `<h3>${(isEN() ? KIND_EN : KIND_TR)[k]}${n > 1 ? ` <span class="muted">(${n})</span>` : ''}</h3>`;
+  let h = `<h3>${(isEN() ? tzMap(KIND_EN) : KIND_TR)[k]}${n > 1 ? ` <span class="muted">(${n})</span>` : ''}</h3>`;
   if (k === 'wall') {
     if (n === 1) h += fld(L('Uzunluk (cm)', 'Length (cm)'), 'wall', 'len', wLen(o), { step: 1, min: 1 });
     h += fld(L('Kalınlık (cm)', 'Thickness (cm)'), 'wall', 't', o.t, { min: 3, max: 100 }) + fld(L('Yükseklik (cm)', 'Height (cm)'), 'wall', 'h', o.h, { min: 50, max: FLOOR_H_MAX }) + fld(L('Taban kotu (cm)', 'Base offset (cm)'), 'wall', 'elev', wallElev(o), { min: -WALL_ELEV_MAX, max: WALL_ELEV_MAX, step: 5 });
@@ -11206,8 +11260,8 @@ function renderProps() {
     h += acts();
   } else if (k === 'op') {
     const hostW = F().walls.find(x => x.id === o.wall), onLow = !!hostW && isLowWall(hostW), gate = isGate(o, hostW);
-    const tSel = onLow ? (isEN() ? { door: 'Single gate', double: 'Double gate', slide: 'Sliding gate', arch: 'Open gap (no gate)' } : { door: 'Tek kanatlı bahçe kapısı', double: 'Çift kanatlı bahçe kapısı', slide: 'Sürgülü bahçe kapısı', arch: 'Boş geçit (kapısız)' })
-      : (isEN() ? { door: 'Door', double: 'Double door', slide: 'Sliding', arch: 'Archway', window: 'Window' } : { door: 'Kapı', double: 'Çift kapı', slide: 'Sürgülü', arch: 'Açıklık', window: 'Pencere' });
+    const tSel = onLow ? (isEN() ? tzMap({ door: 'Single gate', double: 'Double gate', slide: 'Sliding gate', arch: 'Open gap (no gate)' }) : { door: 'Tek kanatlı bahçe kapısı', double: 'Çift kanatlı bahçe kapısı', slide: 'Sürgülü bahçe kapısı', arch: 'Boş geçit (kapısız)' })
+      : (isEN() ? tzMap({ door: 'Door', double: 'Double door', slide: 'Sliding', arch: 'Archway', window: 'Window' }) : { door: 'Kapı', double: 'Çift kapı', slide: 'Sürgülü', arch: 'Açıklık', window: 'Pencere' });
     if (onLow && o.type === 'window') tSel.window = L('Pencere', 'Window');
     h += fld(L('Tür', 'Type'), 'op', 'type', o.type, { sel: tSel });
     h += fld(L('Genişlik (cm)', 'Width (cm)'), 'op', 'w', o.w, { min: 20, max: 500 }) + fld(L('Yükseklik (cm)', 'Height (cm)'), 'op', 'h', o.h, { min: 20, max: 400 }) + (onLow && o.type !== 'window' ? '' : fld(L('Denizlik (cm)', 'Sill height (cm)'), 'op', 'sill', o.sill, { min: 0, max: 300 }));
@@ -11906,7 +11960,7 @@ function onPropsClick(e) {
   if (a === 'stairvoid') { for (const { o } of os) if (o.k === 'stairs') linkStairVoid(o); commit(); refresh(); if (ui.view3d && T3) schedBuild3D(); return; }
   if (a === 'stairup') {
     const o = os[0] && os[0].o; if (!o || o.k !== 'stairs') return;
-    if (!P.floors[fi + 1]) P.floors.push(newFloor(L('Kat ', 'Floor ') + P.floors.length));
+    if (!P.floors[fi + 1]) P.floors.push(newFloor(floorDefaultName(P.floors.length)));
     const up = P.floors[fi + 1], c = JSON.parse(JSON.stringify(o));
     c.id = uid(); delete c.grp; delete c.lock; delete c.elev; stairDefaults(c, floorPitch(fi + 1)); c.d = o.d; // uzunluk aynı: üst üste oturur
     up.furn.push(c); linkStairVoid(o);
@@ -12159,7 +12213,7 @@ function libSizePaint(full) {
     + (open ? `<div class="ls-row">${inp('w', L('G', 'W'))}${inp('d', L('D', 'D'))}${inp('h', L('Y', 'H'))}</div><button type="button" class="chip" data-lsact="fit" title="${L('Seçili odaya, duvara ya da iki duvarın arasına sığanlar', 'Items that fit the selected room, wall or the gap between two walls')}">⤢ ${L('Seçime sığanlar', 'Fits the selection')}</button>` : '');
 }
 function buildLib() {
-  const cats = isEN() ? LIBCATS_EN : LIBCATS;
+  const cats = isEN() ? tzMap(LIBCATS_EN) : LIBCATS;
   libSizeUI();
   const fits = libFits, opFits = o => { const z = ui.libSize; if (!libSizeOn(z)) return true; return (+o.w || 0) <= (z.w > 0 ? z.w : Infinity) && (+o.h || 0) <= (z.h > 0 ? z.h : Infinity); } /* kapı / pencere dönmez: yalnız genişlik ve yükseklik */, preFits = p => (p.kind === 'op' ? opFits(p) : libFits(p));
   $('#cats').innerHTML = cats.map((c, i) => `<button class="chip ${i === ui.cat && (!ui.q || i === LIB_COMM) ? 'on' : ''}" data-cat="${i}">${c}</button>`).join('');
@@ -12372,7 +12426,7 @@ function storeSignInButton(el, then) {
     if (store.gisCid !== cid) { google.accounts.id.initialize({ client_id: cid, callback: r => store.signCb && store.signCb(r) }); store.gisCid = cid; }
     if (!el.isConnected) return;
     el.innerHTML = '';
-    google.accounts.id.renderButton(el, { theme: isLight() ? 'outline' : 'filled_black', text: 'signin_with', shape: 'pill', locale: isEN() ? 'en' : 'tr' });
+    google.accounts.id.renderButton(el, { theme: isLight() ? 'outline' : 'filled_black', text: 'signin_with', shape: 'pill', locale: lang === 'zh' ? 'zh-TW' : isEN() ? 'en' : 'tr' });
   }, e => { el.innerHTML = `<p class="muted">⚠ ${esc(e.message)}</p>`; });
 }
 function storeNeedSignIn(why, then) {
@@ -12487,7 +12541,7 @@ function storeInfoModal(id) {
   const draw = (it, full) => {
     if (ui.modal !== 'store' || ui.stId !== id) return;
     const p = full && it.preset, sz = p ? `${Math.round(p.w)} × ${Math.round(p.d)} × ${Math.round(p.h)} cm` : `${Math.round(it.w)} × ${Math.round(it.d)} cm`;
-    const cats = isEN() ? CATS_EN : CATS, nParts = p && p.extra && Array.isArray(p.extra.parts) ? p.extra.parts.length : 0;
+    const cats = isEN() ? tzMap(CATS_EN) : CATS, nParts = p && p.extra && Array.isArray(p.extra.parts) ? p.extra.parts.length : 0;
     const btn = (a, t, cls = '') => `<button class="btn sm ${cls}" data-sta="${a}">${t}</button>`;
     $('#modal').innerHTML = `<h2>${esc(it.name)} <button class="btn sm" data-close>✕</button></h2>
       <div class="st-detail"><div class="st-big">${it.thumb || '🧩'}</div><div>
@@ -12543,7 +12597,7 @@ function storePublishModal(o, edit = null) {
   const v = prev || { name: edit ? edit.name : String((o && (o.label || o.name)) || '').slice(0, 60), cat: cat0, desc: edit ? edit.desc : '', tags: edit ? edit.tags.join(', ') : '', author: author || store.given || '' };
   const thumb = edit ? edit.thumb : storeThumbOf(o);
   ui.stPub = { o, edit, thumb, vals: v };
-  const cats = isEN() ? CATS_EN : CATS, signed = !!storeTok();
+  const cats = isEN() ? tzMap(CATS_EN) : CATS, signed = !!storeTok();
   const row = (lab, inp) => `<label class="st-f"><span>${lab}</span>${inp}</label>`;
   openModal(`<h2>🌐 ${edit ? L('Paylaşımı düzenle', 'Edit shared item') : L('Toplulukta yayınla', 'Publish to community')} <button class="btn sm" data-close>✕</button></h2>
     <div class="st-detail"><div class="st-big">${thumb || '🧩'}</div><div class="st-form">
@@ -12602,7 +12656,7 @@ $('#floors').addEventListener('click', e => {
   const a = e.target.closest('[data-fa]'); if (!a) return;
   if (typeof collabReadOnly === 'function' && collabReadOnly()) { collabViewerToast(); return; }
   if (a.dataset.fa === 'ren') return renameFloor(fi); // dokunmatikte çift dokunma yerine
-  if (a.dataset.fa === 'add') { P.floors.push(newFloor(L('Kat ', 'Floor ') + P.floors.length)); P.floors[P.floors.length - 1].axes = (F().axes || []).map(x => ({ ...JSON.parse(JSON.stringify(x)), id: uid() })); // yeni kat aksları devralır const bi = P.floors.length - 2; for (const o of P.floors[bi].furn) if (o.k === 'stairs' && stairReachesUp(o, P.floors[bi])) linkStairVoid(o, bi); fi = P.floors.length - 1; // alttaki merdivenlerin boşluğu yeni katta açılır
+  if (a.dataset.fa === 'add') { P.floors.push(newFloor(floorDefaultName(P.floors.length))); P.floors[P.floors.length - 1].axes = (F().axes || []).map(x => ({ ...JSON.parse(JSON.stringify(x)), id: uid() })); // yeni kat aksları devralır const bi = P.floors.length - 2; for (const o of P.floors[bi].furn) if (o.k === 'stairs' && stairReachesUp(o, P.floors[bi])) linkStairVoid(o, bi); fi = P.floors.length - 1; // alttaki merdivenlerin boşluğu yeni katta açılır
   sel = []; commit(); fit(); refresh(); if (ui.view3d && T3) { sync3DFloors(); schedBuild3D(); } }
   if (a.dataset.fa === 'addb') addBasement();
   if (a.dataset.fa === 'dup') { const c = JSON.parse(JSON.stringify(F())); const m = {}; const idm = o => { const n = uid(); m[o.id] = n; o.id = n; }; for (const k in KINDS) c[k].forEach(idm); c.ops.forEach(o => o.wall = m[o.wall]); c.id = uid(); const gm = {}; for (const k in KINDS) c[k].forEach(o => { if (o.grp) o.grp = gm[o.grp] || (gm[o.grp] = uid()); }); c.groups = Object.values(gm).map(id => ({ id, vars: [], idx: 0 })); c.rooms.forEach(r => { delete r.vars; delete r.vIdx; }); c.name = F().name + L(' (kopya)', ' (copy)'); P.floors.splice(fi + 1, 0, c); fi++; sel = []; commit(); refresh(); }
@@ -13984,7 +14038,7 @@ function helpModal() {
   <div class="row" style="margin:0 0 12px"><button class="btn sm primary" data-act="tour" id="helpTour">▶ ${L('Rehberli turu başlat', 'Start the guided tour')}</button></div>
   ${aiBlock}
   <h3 style="margin:22px 0 8px">${L('Klavye kısayolları', 'Keyboard shortcuts')}</h3>
-  <table class="kb">${rows.map(r => `<tr><td><kbd>${r[0]}</kbd></td><td>${r[1]}</td></tr>`).join('')}</table>
+  <table class="kb">${rows.map(r => `<tr><td><kbd>${r[0]}</kbd></td><td>${isEN() ? tz(r[1]) : r[1]}</td></tr>`).join('')}</table>
   <p class="muted">${L(
     'İpucu: Hızlı başlamak için <b>R</b> ile bir oda çiz, <b>D</b>/<b>N</b> ile kapı pencere ekle, <b>F</b> ile mobilyaları yerleştir. Mobilyalar duvara yaklaşınca otomatik yapışır ve döner. Üstteki <b>3B</b> düğmesi planı üç boyutlu gösterir.',
     'Tip: Press <b>R</b> to draw a rectangular room, <b>D</b>/<b>N</b> to add doors and windows, and <b>F</b> to place furniture. Furniture automatically snaps and aligns to nearby walls. Click <b>3D</b> in the top bar for an interactive 3D preview.'
@@ -14588,7 +14642,7 @@ async function saveBrowser() {
     const name = (P.name || defName).trim() || defName;
     P.name = name; $('#pname').value = name;
     await dbPut('projects', { name, updatedAt: Date.now(), project: JSON.parse(JSON.stringify(P)) });
-    const msg = isEN() ? `“${name}” saved to browser (IndexedDB)` : `“${name}” tarayıcıya (IndexedDB) kaydedildi`;
+    const msg = isEN() ? tz(`“${name}” saved to browser (IndexedDB)`) : `“${name}” tarayıcıya (IndexedDB) kaydedildi`;
     saveDriveStep(msg);
   } catch (e) { toast(L('Kaydedilemedi: ', 'Save failed: ') + e.message); }
 }
@@ -15094,7 +15148,7 @@ function projCardsHtml(list, loc) {
 async function projectsModal() {
   let list = [];
   try { list = await dbGetAll('projects'); list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); } catch (e) { }
-  const loc = isEN() ? 'en-US' : 'tr-TR';
+  const loc = langLocale();
   openModal(`<h2>📁 ${L('Projelerim', 'My Projects')} <span class="muted" style="font-size:12px;font-weight:400">(IndexedDB + JSON)</span> <button class="btn sm" data-close>✕</button></h2>
   <div class="row">
     <button class="btn primary" id="mSave">💾 ${L('Aktif projeyi kaydet', 'Save active project')} (“${esc(P.name)}”)</button>
@@ -15110,7 +15164,7 @@ async function projectsModal() {
   $('#mSync').onclick = syncModal;
   $('#modal').querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
     const it = list[+b.dataset.open];
-    if (it) { newTabSlot(); loadProject(freshIdIfTaken(JSON.parse(JSON.stringify(it.project))), isEN() ? `Opened “${it.name}”` : `“${it.name}” açıldı`); closeModal(); }
+    if (it) { newTabSlot(); loadProject(freshIdIfTaken(JSON.parse(JSON.stringify(it.project))), isEN() ? tz(`Opened “${it.name}”`) : `“${it.name}” açıldı`); closeModal(); }
   });
   $('#modal').querySelectorAll('[data-dl]').forEach(b => b.onclick = () => {
     const it = list[+b.dataset.dl];
@@ -15702,7 +15756,7 @@ async function gdOpenFile(fileId) {
     gdPick(o.id, true); // Drive'dan açılan proje eşitlenir
     await gdPullTex(o);
     if (ui.modal === 'sync') closeModal();
-    const msg = isEN() ? `Opened “${o.name || meta.name}” from Google Drive` : `“${o.name || meta.name}” Google Drive’dan açıldı`;
+    const msg = isEN() ? tz(`Opened “${o.name || meta.name}” from Google Drive`) : `“${o.name || meta.name}” Google Drive’dan açıldı`;
     const i = tabIndexOf(o.id);
     if (i >= 0) { if (i !== tabIdx) switchTab(i); toast(msg); gd.status = 'on'; gdSync(false); return; } // açık sekme: eşitleme uzlaştırır
     newTabSlot(); loadProject(o, msg);
@@ -15736,7 +15790,7 @@ function gdUI() {
   if (el && ui.modal === 'sync') el.innerHTML = gdSectionHtml();
 }
 function gdSectionHtml() {
-  const loc = isEN() ? 'en-US' : 'tr-TR', c = gdCfg();
+  const loc = langLocale(), c = gdCfg();
   const adv = `<details style="margin-top:8px"><summary class="muted" style="cursor:pointer;font-size:12px">${L('Gelişmiş: Google OAuth istemci kimliği', 'Advanced: Google OAuth client ID')}</summary>
     <p class="muted" style="font-size:12px">${L('Uygulamayı kendi adresinizde yayınlıyorsanız Google Cloud Console’da bir OAuth istemci kimliği (Web uygulaması) oluşturun, bu adresi yetkili JavaScript kaynağı olarak ekleyin ve kimliği buraya yapıştırın.', 'If you host the app at your own address, create an OAuth client ID (web application) in Google Cloud Console, add this address as an authorised JavaScript origin and paste the ID here.')}</p>
     <div class="row"><input id="gdCid" style="flex:1;min-width:200px" placeholder="…apps.googleusercontent.com" value="${esc(c.cid || '')}"><button class="btn sm" id="gdCidSave">${L('Kaydet', 'Save')}</button></div></details>`;
@@ -17079,7 +17133,7 @@ function thumbSvg(i) {
 function templatesModal() {
   openModal(`<h2>${L('Yeni proje – şablon seç', 'New project – choose a template')} <button class="btn sm" data-close>✕</button></h2><div class="cards">${TEMPLATES.map((t, i) => `<div class="card" data-tpl="${i}">${i ? thumbSvg(i) : `<svg viewBox="0 0 10 5"><text x="5" y="3" text-anchor="middle" font-size="1.5" fill="currentColor">＋</text></svg>`}<b>${isEN() ? t.en : t.name}</b><span class="muted">${isEN() ? t.descEn : t.desc}</span></div>`).join('')}</div>`, 'templates');
   $('#modal').querySelectorAll('[data-tpl]').forEach(c => c.onclick = () => {
-    const i = +c.dataset.tpl, t = TEMPLATES[i]; const np = newProject(); np.name = i ? (isEN() ? t.en : t.name).replace(/ \(.*/, '') : L('Yeni Proje', 'New Project');
+    const i = +c.dataset.tpl, t = TEMPLATES[i]; const np = newProject(); np.name = i ? (isEN() ? tz(t.en) : t.name).replace(/ \(.*/, '') : L('Yeni Proje', 'New Project');
     newTabSlot(); P = np; fi = 0; t.build(); loadProject(P); closeModal();
     if (!tourSeen()) setTimeout(() => startTour(), 400); // #197: yeni tarayıcıda ilk şablondan sonra tur
   });
@@ -17159,7 +17213,7 @@ function qtyCsv(data, proj) {
 }
 function qtyData() { return qtyLines(P, ui.qtyAll ? P.floors.map(f => visFloor(f)) : [visFloor(F())]); }
 function qtyModal() {
-  const d = qtyData(), money = v => v ? v.toLocaleString(isEN() ? 'en-US' : 'tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  const d = qtyData(), money = v => v ? v.toLocaleString(langLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
   let total = 0, h = `<h2>📋 ${L('Metraj ve alışveriş listesi', 'Quantities & shopping list')} <button class="btn sm" data-close>✕</button></h2>
   <div class="row" style="gap:6px;margin:0 0 10px;flex-wrap:wrap"><button class="btn sm${ui.qtyAll ? '' : ' primary'}" data-qty-scope="floor">${L('Bu kat', 'This floor')}: ${esc(F().name)}</button><button class="btn sm${ui.qtyAll ? ' primary' : ''}" data-qty-scope="all">${L('Tüm proje', 'Whole project')}</button><span style="flex:1"></span><button class="btn sm primary" data-qty-csv>⬇ CSV</button></div>`;
   if (!d.sections.length && !d.rooms.length) h += `<p class="muted">${L('Henüz ölçülecek bir şey yok: duvar, oda, kapı ya da mobilya ekleyin.', 'Nothing to measure yet: add walls, rooms, doors or furniture.')}</p>`;
@@ -17192,7 +17246,7 @@ $('#modal').addEventListener('input', e => {
   const v = parseFloat(String(t.value).replace(',', '.')), k = t.dataset.qtyPrice;
   P.qty = P.qty || { prices: {} }; P.qty.prices = P.qty.prices || {};
   if (v > 0) P.qty.prices[k] = v; else delete P.qty.prices[k];
-  const d = qtyData(), money = x => x ? x.toLocaleString(isEN() ? 'en-US' : 'tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  const d = qtyData(), money = x => x ? x.toLocaleString(langLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
   let tot = 0;
   for (const s of d.sections) for (const l of s.lines) { const a = r2(qtyPrice(P, l.key) * l.qty); tot += a; const c = [...document.querySelectorAll('#modal [data-qty-amt]')].find(x => x.dataset.qtyAmt === l.key); if (c) c.textContent = money(a); }
   const T = $('#qtyTotal'); if (T) T.textContent = money(r2(tot)) || '—';
@@ -17214,7 +17268,7 @@ function exportSvg() {
   let LS, defs;
   try { LS = layerStrings(f, false); defs = defsSvg(); }
   finally { view.z = z0; ui.exporting = false; }
-  const date = new Date().toLocaleDateString(isEN() ? 'en-US' : 'tr-TR');
+  const date = new Date().toLocaleDateString(langLocale());
   const sbS = scaleBarSpec();
   const sb = `<g transform="translate(${x0 + 30} ${y0 + h - 70})" font-family="Segoe UI,sans-serif"><rect width="${Math.min(w - 60, 560)}" height="56" fill="none" stroke="#334155" stroke-width="2"/>
     <text x="12" y="24" font-size="22" font-weight="700" fill="#0f172a">${esc(P.name)} – ${esc(f.name)}</text><text x="12" y="46" font-size="14" fill="#475569">${date}  •  ${L('Toplam oda alanı', 'Total room area')}: ${fmtArea(f.rooms.reduce((s, r) => s + polyArea(r.pts), 0))}</text></g>
@@ -17936,7 +17990,7 @@ function archRenderProps() {
   const acts = (extra = '') => `<p class="muted flbadge">📍 ${L('Kat', 'Floor')}: <b>${esc(F().name)}</b></p>`
     + (lk ? `<p class="muted lockline">🔒 ${L('Kilitli: sürüklenmez. Alanlar düzenlenebilir.', 'Locked: dragging disabled. Fields still edit it.')}</p>` : '')
     + `<div class="row">${extra}<button class="btn sm${lk ? ' on' : ''}" data-act="lock">${lk ? L('🔓 Kilidi aç', '🔓 Unlock') : L('🔒 Kilitle', '🔒 Lock')}</button><button class="btn sm" data-act="hide">🙈 ${L('Gizle', 'Hide')}</button><button class="btn sm" data-act="del" style="color:var(--danger)">${L('🗑 Sil', '🗑 Delete')}</button></div>`;
-  let h = `<h3>${(isEN() ? KIND_EN : KIND_TR)[k]}${n > 1 ? ` <span class="muted">(${n})</span>` : ''}</h3>`;
+  let h = `<h3>${(isEN() ? tzMap(KIND_EN) : KIND_TR)[k]}${n > 1 ? ` <span class="muted">(${n})</span>` : ''}</h3>`;
   if (k === 'wall') {
     if (n === 1) h += fld(L('Uzunluk (cm)', 'Length (cm)'), 'wall', 'len', wLen(o), { step: 1, min: 1 });
     h += fld(L('Kalınlık (cm)', 'Thickness (cm)'), 'wall', 't', o.t, { min: 3, max: 100 })
@@ -17956,7 +18010,7 @@ function archRenderProps() {
     if (F().walls.length > 1 && os.every(x => x.o.h === o.h)) h += `<div class="row"><button class="btn sm" data-act="wallhfloor">⬆ ${L('Kattaki tüm duvarlara uygula', 'Apply to all walls on floor')}</button></div>`;
     h += acts();
   } else if (k === 'op') {
-    h += fld(L('Tür', 'Type'), 'op', 'type', o.type, { sel: isEN() ? { door: 'Door', double: 'Double door', slide: 'Sliding', arch: 'Archway', window: 'Window' } : { door: 'Kapı', double: 'Çift kapı', slide: 'Sürgülü', arch: 'Açıklık', window: 'Pencere' } });
+    h += fld(L('Tür', 'Type'), 'op', 'type', o.type, { sel: isEN() ? tzMap({ door: 'Door', double: 'Double door', slide: 'Sliding', arch: 'Archway', window: 'Window' }) : { door: 'Kapı', double: 'Çift kapı', slide: 'Sürgülü', arch: 'Açıklık', window: 'Pencere' } });
     h += fld(L('Genişlik (cm)', 'Width (cm)'), 'op', 'w', o.w, { min: 20, max: 500 })
       + fld(L('Yükseklik (cm)', 'Height (cm)'), 'op', 'h', o.h, { min: 20, max: 400 })
       + fld(L('Denizlik (cm)', 'Sill height (cm)'), 'op', 'sill', o.sill, { min: 0, max: 300 });
@@ -18460,7 +18514,7 @@ function plotSheetSvg(p = ui.plot) {
   // yalnızca seçilen alan basılır: plan dikdörtgeni ∩ yazdırılabilir alan
   const cx0 = Math.max(m, t.ox), cy0 = Math.max(m, t.oy), cx1 = Math.min(m + t.areaW, t.ox + t.pw), cy1 = Math.min(m + t.areaH, t.oy + t.ph);
   const ty = paper.h - m - PLOT_TITLE_MM, scl = p.scale === 'fit' ? '1:' + Math.round(10 / t.k) + ' (' + L('sığdır', 'fit') + ')' : '1:' + p.scale;
-  const bar = plotBarCm(t.k), bw = bar * t.k, bx = paper.w - m - 6 - bw, date = new Date().toLocaleDateString(isEN() ? 'en-US' : 'tr-TR');
+  const bar = plotBarCm(t.k), bw = bar * t.k, bx = paper.w - m - 6 - bw, date = new Date().toLocaleDateString(langLocale());
   const frame = `<rect x="${m}" y="${m}" width="${paper.w - 2 * m}" height="${paper.h - 2 * m}" fill="none" stroke="#334155" stroke-width="0.5"/><path d="M${m} ${ty}H${paper.w - m}" stroke="#334155" stroke-width="0.35"/>`;
   const title = `<g font-family="Segoe UI,sans-serif" fill="#0f172a"><text x="${m + 4}" y="${ty + 7}" font-size="4.6" font-weight="700">${esc(P.name)} – ${esc(f.name)}</text><text x="${m + 4}" y="${ty + 12.5}" font-size="3" fill="#475569">${date}  •  ${L('Ölçek', 'Scale')} ${scl}  •  ${(p.paper || 'a4').toUpperCase()} ${p.orient === 'portrait' ? L('dikey', 'portrait') : L('yatay', 'landscape')}</text>`
     + `<path d="M${bx} ${ty + 10}H${bx + bw}M${bx} ${ty + 8.5}V${ty + 11.5}M${bx + bw / 2} ${ty + 8.5}V${ty + 11.5}M${bx + bw} ${ty + 8.5}V${ty + 11.5}" stroke="#0f172a" stroke-width="0.4" fill="none"/><text x="${bx}" y="${ty + 6.5}" font-size="2.8">0</text><text x="${bx + bw}" y="${ty + 6.5}" font-size="2.8" text-anchor="end">${fmtLen(bar)}</text></g>`;
@@ -20724,7 +20778,7 @@ function show3D(on) {
   if (!on) stopWalkPick();
   let fromElev = null;
   if (on && ui.viewElev) { fromElev = archState().key; showElev(false, null, true); }
-  ui.view3d = on; keys3D.clear(); $('#v3d').style.display = on ? 'block' : 'none'; syncViewSwitch();
+  ui.view3d = on; keys3D.clear(); $('#v3d').style.display = on ? 'block' : 'none'; $('#stage').classList.toggle('is3d', !!on); syncViewSwitch();
   $('#zoomctl').style.display = on ? 'none' : ''; updateTools(); syncExportTitles();
   if (on) {
     init3D();
@@ -24320,23 +24374,47 @@ const DEFAULT_MAP_TR_EN = {
   'Açık Ofis': 'Open Office', 'Toplantı': 'Meeting Room', 'Dinlenme': 'Lounge'
 };
 const DEFAULT_MAP_EN_TR = Object.fromEntries(Object.entries(DEFAULT_MAP_TR_EN).map(([k, v]) => [v, k]));
+// Default names the app gives (project, floors, rooms) follow the UI language; names the user typed stay.
+// zh counts floors the Taiwanese way: the ground floor is 1F, "Floor 1" (the first upper floor) is 2F.
+function floorDefaultName(n) { return lang === 'tr' ? 'Kat ' + n : lang === 'zh' ? (n + 1) + 'F' : 'Floor ' + n; }
+function roomDefaultName(n) { return lang === 'tr' ? 'Oda ' + n : lang === 'zh' ? '房間 ' + n : 'Room ' + n; }
+function defaultNameToEN(n) {
+  if (typeof n !== 'string') return n;
+  if (DEFAULT_MAP_TR_EN[n]) return DEFAULT_MAP_TR_EN[n];
+  let m;
+  if ((m = /^Kat (\d+)$/.exec(n))) return 'Floor ' + m[1];
+  if ((m = /^(?:Oda|房間) (\d+)$/.exec(n))) return 'Room ' + m[1];
+  if (n === '1F') return 'Ground Floor';
+  if (zhDict()) for (const en of Object.keys(DEFAULT_MAP_EN_TR)) if (en !== n && zhT(en) === n) return en; // 中文 default names
+  return n; // "2F"… stays as it is (it may be the user's own name)
+}
+function defaultNameIn(n) {
+  const en = defaultNameToEN(n); let m;
+  if (lang === 'tr') {
+    if (DEFAULT_MAP_EN_TR[en]) return DEFAULT_MAP_EN_TR[en];
+    if ((m = /^Floor (\d+)$/.exec(en))) return 'Kat ' + m[1];
+    if ((m = /^Room (\d+)$/.exec(en))) return 'Oda ' + m[1];
+    return en === n ? n : en;
+  }
+  if (lang === 'zh') {
+    if (en === 'Ground Floor') return '1F';
+    if ((m = /^Floor (\d+)$/.exec(en))) return (+m[1] + 1) + 'F';
+    if ((m = /^Room (\d+)$/.exec(en))) return '房間 ' + m[1];
+    return DEFAULT_MAP_EN_TR[en] ? zhT(en) : n;
+  }
+  return en;
+}
 function translateDefaultNames() {
   if (!P) return;
-  const map = isEN() ? DEFAULT_MAP_TR_EN : DEFAULT_MAP_EN_TR;
-  if (map[P.name]) { P.name = map[P.name]; $('#pname').value = P.name; }
+  const nn = defaultNameIn(P.name);
+  if (nn !== P.name) { P.name = nn; $('#pname').value = P.name; }
   (P.floors || []).forEach(f => {
-    if (map[f.name]) f.name = map[f.name];
-    else if (isEN() && /^Kat (\d+)$/.test(f.name)) f.name = f.name.replace(/^Kat /, 'Floor ');
-    else if (!isEN() && /^Floor (\d+)$/.test(f.name)) f.name = f.name.replace(/^Floor /, 'Kat ');
-    (f.rooms || []).forEach(r => {
-      if (map[r.name]) r.name = map[r.name];
-      else if (isEN() && /^Oda (\d+)$/.test(r.name)) r.name = r.name.replace(/^Oda /, 'Room ');
-      else if (!isEN() && /^Room (\d+)$/.test(r.name)) r.name = r.name.replace(/^Room /, 'Oda ');
-    });
+    f.name = defaultNameIn(f.name);
+    (f.rooms || []).forEach(r => { r.name = defaultNameIn(r.name); });
   });
 }
 function applyLangUI() {
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang === 'zh' ? 'zh-Hant-TW' : lang;
   document.title = L('Kat Planı Çizici', 'Floor Planner');
   $('#logoTxt').textContent = L('📐 Kat Planı', '📐 Floor Plan');
   $('#pname').title = L('Proje adı', 'Project name');
@@ -24378,8 +24456,8 @@ function applyLangUI() {
   if ($('#bElevFit')) $('#bElevFit').title = L('Sığdır (0)', 'Fit to view (0)');
   if ($('#bElevClose')) $('#bElevClose').title = L('2B plana dön (Esc)', 'Back to 2D plan (Esc)');
   if (typeof elevBuildTabs === 'function' && P) { elevBuildTabs(true); if (ui.viewElev) elevSyncBar(); }
-  $('#bLang').textContent = isEN() ? '🌐 EN' : '🌐 TR';
-  $('#bLang').title = L('Switch to English', 'Türkçe diline geç');
+  $('#bLang').textContent = lang === 'zh' ? '🌐 中文' : lang === 'tr' ? '🌐 TR' : '🌐 EN';
+  $('#bLang').title = lang === 'zh' ? '切換成英文 (Switch to English)' : lang === 'tr' ? 'Çince / İngilizce' : 'Switch to Chinese (切換成中文)';
   $('#bTheme').title = L('Tema (Açık / Koyu)', 'Theme (Light / Dark)');
   $('#bHelp').textContent = L('❓ Yardım', '❓ Help');
   $('#bAi').title = L('AI ile düzenle (ajanınız planı canlı düzenler)', 'Edit with AI (your agent edits the plan live)');
@@ -24420,17 +24498,18 @@ function applyLangUI() {
   if ($('#b3dEye')) $('#b3dEye').title = L('Yürüme modu: tıklayıp nerede duracağını seç, göz hizasında gez (Esc: çık)', 'Walk mode: click where to stand, then walk at eye level (Esc: exit)');
   syncWalkUI();
   if ($('#lblLayer')) $('#lblLayer').textContent = L('Katman', 'Layer');
+  if ($('#lblLayer') && $('#lblLayer').parentElement) $('#lblLayer').parentElement.title = L('Etkin çizim katmanı', 'Active drawing layer');
   if ($('#b3dFloors')) $('#b3dFloors').title = L('Katları ayrı ayrı göster / gizle', 'Show / hide individual floors');
   if ($('#b3dNight')) $('#b3dNight').title = L('🌙 Gece / gündüz: gece gökyüzü, ay ışığı ve yanan lambalar (canlı gerçekçi görünüm)', '🌙 Night / day: night sky, moonlight and the lamps on (live realistic view)');
   if ($('#b3dLights')) $('#b3dLights').title = L('💡 Gündüz ışıkları: gündüz lambaları aç / kapat (varsayılan kapalı)', '💡 Daytime lights: turn lamps on / off by day (off by default)');
   if ($('#b3dLive')) $('#b3dLive').title = L('🌤 Canlı gerçekçi görünüm: gökyüzü, güneş ve gölgeyle gez / yürü (güneş: 🎨 Render stüdyosu)', '🌤 Live realistic view: orbit / walk with sky, sun and shadows (sun: 🎨 Render studio)');
   if ($('#b3dStudio')) $('#b3dStudio').title = L('🎨 Render stüdyosu: stil, güneş, çözünürlük', '🎨 Render studio: style, sun, resolution');
-  for (const [id, k, tr, en] of [['b3dN', 'north', 'K', 'N'], ['b3dE', 'east', 'D', 'E'], ['b3dS', 'south', 'G', 'S'], ['b3dW', 'west', 'B', 'W']]) if ($('#' + id)) { $('#' + id).textContent = L(tr, en); $('#' + id).title = L(...ELEV_NAMES[k]); }
+  for (const [id, k, tr, en, zh] of [['b3dN', 'north', 'K', 'N', '北'], ['b3dE', 'east', 'D', 'E', '東'], ['b3dS', 'south', 'G', 'S', '南'], ['b3dW', 'west', 'B', 'W', '西']]) if ($('#' + id)) { $('#' + id).textContent = isZH() ? zh : L(tr, en); $('#' + id).title = L(...ELEV_NAMES[k]); }
   if ($('#b3dShot')) $('#b3dShot').title = L('🎬 Render al (PNG) — Shift: hızlı görünüm', '🎬 Render (PNG) — Shift: quick capture');
   syncExportTitles();
   if ($('#s3dFloor')) $('#s3dFloor').dataset.opts = ''; // dil değişince seçenekleri yeniden yaz
   $('#lblAngle').textContent = (P && P.gridType === 'triangle') ? L('Açı 30°', 'Angle 30°') : L('Açı 15°', 'Angle 15°');
-  if (!P && ($('#pname').value === 'Yeni Proje' || $('#pname').value === 'New Project')) $('#pname').value = L('Yeni Proje', 'New Project');
+  if (!P && ['Yeni Proje', 'New Project', zhT('New Project')].includes($('#pname').value)) $('#pname').value = L('Yeni Proje', 'New Project');
   presenceRender();
   translateDefaultNames();
   buildTools(); buildLib();
@@ -24444,7 +24523,7 @@ function applyLangUI() {
   }
 }
 function setLang(nl) {
-  lang = nl === 'tr' ? 'tr' : 'en';
+  lang = LANGS.includes(nl) ? nl : 'en';
   try { localStorage.setItem('fp_lang', lang); } catch (e) { }
   applyLangUI();
 }
@@ -24500,7 +24579,7 @@ if ($('#b3dLights')) $('#b3dLights').onclick = () => {
   else setDayLights(!ui.dayLights);
 };
 syncLiveUI();
-$('#bLang').onclick = () => setLang(isEN() ? 'tr' : 'en');
+$('#bLang').onclick = () => setLang(lang === 'zh' ? 'en' : 'zh'); // EN ↔ 中文 (Türkçe stays reachable via setLang('tr'))
 $('#bTheme').onclick = () => {
   const d = document.documentElement;
   d.dataset.theme = d.dataset.theme === 'light' ? '' : 'light';

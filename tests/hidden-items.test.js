@@ -23,6 +23,7 @@ function loadEnv(initialP) {
     const BYID = {};
     const L = (tr, en) => en;
     const isEN = () => true;
+    const tz = s => s, tzMap = o => o; // zh dictionary lookups (app.js): identity in English
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
     const uid = () => 'u_' + Math.random().toString(36).slice(2, 7);
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -129,6 +130,7 @@ function makeSandbox(initialP) {
     const BYID = {};
     const L = (tr, en) => en;
     const isEN = () => true;
+    const tz = s => s, tzMap = o => o; // zh dictionary lookups (app.js): identity in English
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
     const uid = () => 'u_' + Math.random().toString(36).slice(2, 7);
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

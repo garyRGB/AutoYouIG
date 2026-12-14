@@ -762,6 +762,15 @@ main {
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
 }
+/* 3B: the Floor / camera bars sit top-left at the same height, and the 3D hint is long, so the hint moves to the
+   bottom (free in 3D: the zoom buttons are hidden there) and wraps instead of being covered and cut off */
+#stage.is3d #hud {
+  top: auto;
+  bottom: 12px;
+  white-space: normal;
+  max-width: calc(100% - 28px);
+  line-height: 1.45;
+}
 
 #zoomctl {
   position: absolute;

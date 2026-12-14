@@ -260,6 +260,8 @@ function makeTemplateSandbox() {
     const uid = () => 'id' + String(nextIdFn()).padStart(5, '0');
     const pid = () => uid() + uid();
     const L = (tr, en) => (lang === 'en' ? en : tr);
+    const tz = s => s; // zh dictionary lookup (app.js): identity in English
+    ${fnSrc('roomDefaultName')}
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     ${CURVE}

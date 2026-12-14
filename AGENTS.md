@@ -13,7 +13,7 @@ Authoritative guide for anyone (human or AI) modifying **Kat Planı Çizici**, a
 | :-- | :-- |
 | Type | Static single-page web app — no backend, no build step, no package manager |
 | Language | Vanilla JavaScript (global scope, `'use strict'`), HTML, CSS |
-| UI language | **Bilingual: Turkish & English (`tr` / `en`)** — auto-detected from `navigator.language`, toggled via `#bLang`, saved in `localStorage['fp_lang']` |
+| UI language | **Turkish, English and 中文 (`tr` / `en` / `zh`)** — auto-detected from `navigator.language` (`tr*` → tr, `zh*` → zh, else en), saved in `localStorage['fp_lang']`; `#bLang` toggles EN ↔ 中文 (tr stays reachable through a saved `fp_lang` / a Turkish browser). `zh` rides on the English texts: `isEN()` is true for it and every English text is looked up in `i18n-zh.js` (`globalThis.I18N_ZH`, see §2 rule 2) |
 | Rendering | 2D → SVG (re-rendered from state) · 3D → Three.js r128 + OrbitControls (CDN) |
 | Storage | IndexedDB (`FloorPlannerDB`) + JSON import/export; `localStorage` for theme, language and Drive sync settings; optional Google Drive sync and share links (§8 *Project sync*) |
 | Units | **Everything is centimetres.** Y axis points **down** (SVG convention). Feet and inches are a per-browser *display / input* unit only (#194) |
@@ -47,7 +47,7 @@ Authoritative guide for anyone (human or AI) modifying **Kat Planı Çizici**, a
 > **Product principle:** the app is made for **ease of use** by non-experts and is **optimised as far as possible while preserving every feature**. Prefer sensible defaults and automatic behaviour over new dialogs, modes and settings; keep pro-only extras behind advanced options. Keep hot paths cheap (render, mouse-move, 3D build): no per-frame allocation, do work lazily. Never remove an existing feature to simplify — streamline or tuck it away instead.
 
 1. **No dependencies, no build.** Do not introduce npm, bundlers, frameworks or TypeScript. The app must work by double-clicking `index.html`. The only exception is the optional `mcp/` tooling, which is also zero-dependency Node and must never be loaded by `app.js`.
-2. **Keep all UI text bilingual (`tr` / `en`)** using `L('Türkçe', 'English')` (labels, toasts, prompts, modal text, catalog items). Code identifiers and comments may be English or Turkish — match the surrounding code.
+2. **Keep all UI text bilingual (`tr` / `en`)** using `L('Türkçe', 'English')` (labels, toasts, prompts, modal text, catalog items). Code identifiers and comments may be English or Turkish — match the surrounding code. **中文:** add every new English UI text to `i18n-zh.js` (`"English": "中文"`; a text built with values is a pattern key, `"“{0}” saved": "已儲存「{0}」"`, `{{ }}` = literal braces; keep a trailing ` (cm)` half-width, the properties grid and the ft-in switch read it). English from an `*_EN` table or an `isEN() ?` branch goes through `tz(text)` / `tzMap(table)`; `L()` and `itemName()` translate by themselves. Auto names follow the language (`floorDefaultName` / `roomDefaultName`: 1F, 2F… and 房間 N in 中文). `tests/i18n-zh.test.js` lists English texts with no entry (`tests/helpers/i18n-extract.js` finds them).
 3. **State is the single source of truth.** Mutate `P` (project) → call `commit()` → call `refresh()`/`render()`. Never read geometry back from the DOM.
 4. **Always `commit()` after a completed user action** (not on every mousemove) so undo/redo and autosave work.
 5. **Never hardcode plan colors** in SVG builders — use `pal()` (see §7). Exports must stay on white paper.
@@ -918,7 +918,7 @@ To script UI state, create a temporary copy of `index.html` that appends a `<scr
 ## 12. Git & Deployment
 
 - Default branch: `main`. Remote: `origin` → `git@github.com:MeWeGo/floorplanner.git`.
-- **Published files:** `index.html app.js style.css privacy.html manifest.webmanifest icon.svg icon-192.png icon-512.png icon-maskable-512.png` + `sw.js` with `__BUILD__` replaced by the commit id (`tests/pwa.test.js` checks the list against `sw.js` and the manifest).
+- **Published files:** `index.html app.js i18n-zh.js style.css privacy.html manifest.webmanifest icon.svg icon-192.png icon-512.png icon-maskable-512.png` + `sw.js` with `__BUILD__` replaced by the commit id (`tests/pwa.test.js` checks the list against `sw.js` and the manifest).
 - **Deployment is gated by CI.** `.github/workflows/deploy.yml` runs the whole test suite (`ci.yml`) and only then publishes to <https://mewego.github.io/floorplanner/>. A failing test on `main` leaves the live site on the previous good build.
 - **Pages source must be "GitHub Actions"**, not "Deploy from a branch". The old branch mode published every push immediately, which is how a boot crash reached production. `configure-pages` asks to switch it (`enablement: true`); if the token lacks admin rights, set it once in **Settings ▸ Pages ▸ Source**.
 - Workflow map:

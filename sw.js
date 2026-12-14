@@ -8,7 +8,7 @@
 'use strict';
 const BUILD = '__BUILD__';
 const CACHE = 'fp-' + BUILD;
-const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'privacy.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
+const SHELL = ['./', 'index.html', 'i18n-zh.js', 'app.js', 'style.css', 'privacy.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js',
