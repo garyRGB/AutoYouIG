@@ -7130,6 +7130,8 @@ function dxfCadWriteBack(src, proj, floor, opts = {}) {
   // --- duvar çoklu çizgisini yerinde düzelt
   const opsOnBase = wid => Object.keys(base).filter(id => base[id].k === 'ops' && base[id].g && base[id].g.wall === wid).sort();
   const opsOnCur = wid => [...cur.values()].filter(e => e.k === 'ops' && e.o.wall === wid).map(e => e.o.id).sort();
+  // duvardaki kapı/pencere kaydı, eklendi ya da silindi: duvar çizgisindeki boşluk (kasa kenarları) da değişmeli
+  const wallOpsChanged = wid => [...new Set([...opsOnBase(wid), ...opsOnCur(wid)])].some(id => state[id] && state[id] !== 'same' && state[id] !== 'x3d');
   function wallPatch(E, owners) {
     if (E.type !== 'LWPOLYLINE' && E.type !== 'LINE') return false;
     const W = [];
@@ -7145,56 +7147,93 @@ function dxfCadWriteBack(src, proj, floor, opts = {}) {
     if (Q.length < 2) return false;
     let closed = false; if (E.type === 'LWPOLYLINE') for (let j = 1; j < E.main - E.a; j++) if (E.P[j].c === 70) { closed = (parseInt(E.P[j].v, 10) & 1) === 1; break; }
     const pts = Q.map(q => getP(E, q, mx)), n = pts.length, ne = closed ? n : n - 1, tol = 1.5;
-    // kenar → eski ve yeni doğru
+    // kenar → eski ve yeni doğru; bir kenar aynı doğrultudaki birkaç duvarın yüzüyse ve yalnız biri taşındıysa kenar bölünür
     const edges = [];
     for (let k = 0; k < ne; k++) {
       const p = pts[k], q = pts[(k + 1) % n], len = Math.hypot(q.x - p.x, q.y - p.y);
       if (len < 0.05) { edges.push(null); continue; }
       const d = { x: (q.x - p.x) / len, y: (q.y - p.y) / len }, old = { p, d }, cand = [];
+      const U = pt => (pt.x - p.x) * d.x + (pt.y - p.y) * d.y;
       for (const x of W) {
         const F0 = x.F0, F1 = x.F1, ht = F0.t / 2, sp = S(F0, p), sq = S(F0, q), np = Nn(F0, p), nq = Nn(F0, q);
         const par = Math.abs(d.x * F0.u.x + d.y * F0.u.y) > 0.999, perp = Math.abs(d.x * F0.n.x + d.y * F0.n.y) > 0.999;
         // eski kenar duvarın yeni yerine: eksen boyunca s → sf(s), normal yönde + dn (değişmeyen duvar ve kapıda kenar aynen kalır)
-        const line = (kind, sf, dn, still) => {
-          if (still) { cand.push({ x, kind, l: old }); return; }
+        // u0..u1: duvarın bu kenar üzerinde kapladığı aralık (bölme yeri için)
+        const line = (kind, sf, dn, still, c0, c1) => {
+          const u0 = Math.min(U(c0), U(c1)), u1 = Math.max(U(c0), U(c1));
+          if (still) { cand.push({ x, kind, l: old, u0, u1 }); return; }
           const P1 = at(F1, sf(sp), np + dn), P2 = at(F1, sf(sq), nq + dn), L = Math.hypot(P2.x - P1.x, P2.y - P1.y);
-          if (L > 1e-9) cand.push({ x, kind, l: { p: P1, d: { x: (P2.x - P1.x) / L, y: (P2.y - P1.y) / L } } });
+          if (L > 1e-9) cand.push({ x, kind, l: { p: P1, d: { x: (P2.x - P1.x) / L, y: (P2.y - P1.y) / L } }, u0, u1 });
         };
         if (par && Math.abs(np - nq) < tol && Math.abs(Math.abs((np + nq) / 2) - ht) < tol && Math.max(sp, sq) > -ht - tol && Math.min(sp, sq) < F0.L + ht + tol) {
-          const sg = (np + nq) / 2 >= 0 ? 1 : -1; line('face', s0 => s0, sg * (F1.t - F0.t) / 2, x.still);
+          const sg = (np + nq) / 2 >= 0 ? 1 : -1; line('face', s0 => s0, sg * (F1.t - F0.t) / 2, x.still, at(F0, 0, 0), at(F0, F0.L, 0));
         } else if (perp && Math.abs(sp - sq) < tol && Math.max(Math.abs(np), Math.abs(nq)) < ht + tol) {
-          const s0 = (sp + sq) / 2;
-          if (Math.abs(s0) < tol) line('capA', s1 => s1, 0, x.still);
-          else if (Math.abs(s0 - F0.L) < tol) line('capB', s1 => F1.L + (s1 - F0.L), 0, x.still);
+          const s0 = (sp + sq) / 2, cap = sc0 => [at(F0, sc0, -ht), at(F0, sc0, ht)];
+          if (Math.abs(s0) < tol) line('capA', s1 => s1, 0, x.still, ...cap(0));
+          else if (Math.abs(s0 - F0.L) < tol) line('capB', s1 => F1.L + (s1 - F0.L), 0, x.still, ...cap(F0.L));
           else for (const op of x.ops) {
             const lo0 = op.g.d - op.g.w / 2, hi0 = op.g.d + op.g.w / 2, lo1 = op.o.d - op.o.w / 2, hi1 = op.o.d + op.o.w / 2, st = x.still && lo0 === lo1 && hi0 === hi1;
-            if (Math.abs(s0 - lo0) < tol) line('jamb', s1 => s1 + lo1 - lo0, 0, st);
-            else if (Math.abs(s0 - hi0) < tol) line('jamb', s1 => s1 + hi1 - hi0, 0, st);
+            if (Math.abs(s0 - lo0) < tol) line('jamb', s1 => s1 + lo1 - lo0, 0, st, ...cap(lo0));
+            else if (Math.abs(s0 - hi0) < tol) line('jamb', s1 => s1 + hi1 - hi0, 0, st, ...cap(hi0));
           }
         }
       }
       // yuvarlama (0.1 cm) yüzünden aynı doğru birkaç mm kayabilir: 0.3 cm içinde aynı say, değişmeyen duvarın kenarını tercih et
-      if (cand.some(c => !nearLine(c.l, cand[0].l, 0.3))) return false; // aynı kenar iki duvara farklı yere gitmek istiyor
-      const pick = cand.find(c => c.l === old) || cand.find(c => !c.x.still) || cand[0], nw = pick ? pick.l : old, chg = !nearLine(old, nw, 0.05);
-      edges.push({ old, nw: chg ? nw : old, x: pick ? pick.x : null, chg });
+      const groups = [];
+      for (const c of cand) { const g = groups.find(g => nearLine(g[0].l, c.l, 0.3)); if (g) g.push(c); else groups.push([c]); }
+      const sub = g => { const pick = (g && (g.find(c => c.l === old) || g.find(c => !c.x.still) || g[0])) || null, nw = pick ? pick.l : old, chg = !nearLine(old, nw, 0.05); return { old, nw: chg ? nw : old, x: pick ? pick.x : null, chg }; };
+      if (groups.length <= 1) { edges.push({ subs: [sub(groups[0])], cuts: [] }); continue; }
+      // farklı yerlere giden duvarlar kenarı sırayla, üst üste binmeden paylaşıyorsa: aralarından böl
+      if (E.type !== 'LWPOLYLINE') return false;
+      // her duvarın kendi aralığı; sırala, aynı yere gidenleri birleştir, yer değiştiği yerde kenarı böl
+      const segs = cand.map(c => ({ g: groups.findIndex(g => g.includes(c)), u0: Math.max(0, c.u0), u1: Math.min(len, c.u1) })).sort((A, B) => (A.u0 + A.u1) - (B.u0 + B.u1));
+      const span = [];
+      for (const z of segs) { const L = span[span.length - 1]; if (L && L.gi === z.g) { L.u0 = Math.min(L.u0, z.u0); L.u1 = Math.max(L.u1, z.u1); } else span.push({ gi: z.g, g: groups[z.g], u0: z.u0, u1: z.u1 }); }
+      const cuts = [];
+      for (let i = 1; i < span.length; i++) {
+        const A = span[i - 1], B = span[i]; if (A.u1 > B.u0 + tol) return false; // üst üste biniyor: hangisinin olduğu belli değil
+        const u = (A.u1 + B.u0) / 2; if (u < 0.5 || u > len - 0.5) return false;
+        cuts.push(u);
+      }
+      edges.push({ subs: span.map(z => sub(z.g)), cuts, p, d });
     }
     const near = (k, step) => { for (let i = 0; i < n; i++) { let e = k + step * i; if (!closed && (e < 0 || e >= ne)) return null; e = ((e % ne) + ne) % ne; if (edges[e]) return edges[e]; } return null; };
-    let moved = 0;
+    const out = []; let moved = 0, split = false;
+    const ok = p => Number.isFinite(p.x) && Number.isFinite(p.y);
     for (let k = 0; k < n; k++) {
-      const a = near(k - 1, -1), b = near(k, 1);
-      if (!(a && a.chg) && !(b && b.chg)) continue;
-      let p;
-      if (a && b && Math.abs(cross(a.nw.d, b.nw.d)) > 0.05) p = meet(a.nw, b.nw);
-      else {
-        const L = a && a.chg ? a : b; if (!L.x) return false;
-        const { F0, F1 } = L.x, v = pts[k], s = S(F0, v), nn = Nn(F0, v);
-        const s1 = s <= F0.L / 2 ? s : F1.L + (s - F0.L), n1 = Math.abs(nn) > 0.01 ? nn + Math.sign(nn) * (F1.t - F0.t) / 2 : nn;
-        p = at(F1, s1, n1);
+      const ea = near(k - 1, -1), eb = near(k, 1), a = ea && ea.subs[ea.subs.length - 1], b = eb && eb.subs[0];
+      let p = pts[k];
+      if ((a && a.chg) || (b && b.chg)) {
+        if (a && b && Math.abs(cross(a.nw.d, b.nw.d)) > 0.05) p = meet(a.nw, b.nw);
+        else {
+          const L = a && a.chg ? a : b; if (!L.x) return false;
+          const { F0, F1 } = L.x, v = pts[k], s = S(F0, v), nn = Nn(F0, v);
+          const s1 = s <= F0.L / 2 ? s : F1.L + (s - F0.L), n1 = Math.abs(nn) > 0.01 ? nn + Math.sign(nn) * (F1.t - F0.t) / 2 : nn;
+          p = at(F1, s1, n1);
+        }
+        if (!ok(p) || Math.hypot(p.x - pts[k].x, p.y - pts[k].y) > 5000) return false;
+        moved++;
       }
-      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.hypot(p.x - pts[k].x, p.y - pts[k].y) > 5000) return false;
-      setP(E, Q[k], mx, p); moved++;
+      out.push({ k, p });
+      const e = k < ne ? edges[k] : null;
+      if (e && e.cuts.length) for (let i = 0; i < e.cuts.length; i++) {
+        // bölme noktası: kenarın dikinde, iki parçanın yeni doğrularına düşür (araya kısa bir basamak girer)
+        const u = e.cuts[i], X = { x: e.p.x + e.d.x * u, y: e.p.y + e.d.y * u }, nrm = { p: X, d: { x: -e.d.y, y: e.d.x } };
+        for (const s2 of [e.subs[i], e.subs[i + 1]]) { const P2 = s2.chg ? meet(nrm, s2.nw) : X; if (!ok(P2)) return false; out.push({ p: P2 }); }
+        split = true; moved++;
+      }
     }
-    return moved ? 'patched' : 'same';
+    if (!moved) return 'same';
+    if (!split) { for (const o of out) if (o.p !== pts[o.k]) setP(E, Q[o.k], mx, o.p); return 'patched'; }
+    // köşe eklendi: LWPOLYLINE köşe listesini yeniden yaz (90 = köşe sayısı); genişlik / köşe kimliği taşıyan çizgi yazılmaz
+    const me = E.main - E.a, P = E.P; let j0 = -1, j1 = -1;
+    for (let j = 1; j < me; j++) if ([10, 20, 30, 40, 41, 42, 91].includes(P[j].c)) { if (P[j].c === 91 || ((P[j].c === 40 || P[j].c === 41) && Math.abs(num(P[j])) > 1e-9)) return false; if (j0 < 0) j0 = j; j1 = j; }
+    if (j0 < 0 || P[j0].c !== 10) return false;
+    const c10 = P[j0].cs, c20 = (P.slice(j0, j1 + 1).find(q => q.c === 20) || mk(20, 0)).cs, add = [];
+    for (const o of out) { const [X, Y] = toDxf(o.p); add.push({ c: 10, cs: c10, v: fmt((mx ? -1 : 1) * X) }, { c: 20, cs: c20, v: fmt(Y) }); }
+    for (let j = 1; j < j0; j++) if (P[j].c === 90) P[j] = { ...P[j], v: String(out.length) };
+    P.splice(j0, j1 - j0 + 1, ...add); E.main = E.a + me + add.length - (j1 - j0 + 1);
+    return 'patched';
   }
   // --- kapı / pencere: bloğu ve çizgileri duvarla / yeriyle birlikte katı taşı (döndür + kaydır)
   function opMove(E, owners) {
@@ -7238,7 +7277,7 @@ function dxfCadWriteBack(src, proj, floor, opts = {}) {
   const R = new Set(), act = new Map();
   for (const [h, owners] of byH) {
     const E = entByH.get(h); if (!E) continue;
-    const need = owners.some(id => state[id] === 'moved' || state[id] === 'removed' || hostMoved(id));
+    const need = owners.some(id => state[id] === 'moved' || state[id] === 'removed' || hostMoved(id) || (base[id].k === 'walls' && wallOpsChanged(id)));
     if (!need) { act.set(h, owners.some(id => state[id] === 'x3d') ? 'xdata' : 'keep'); continue; }
     const kinds = new Set(owners.map(id => base[id].k)), snap = E.P.map(p => p.v);
     let r = false;
