@@ -4,7 +4,7 @@
 
 **Draw a floor plan in 2D, walk through it in 3D, all in your browser.**
 
-No install · No account · No backend · Works offline · English & Türkçe
+No install · No account · No backend · Works offline · English · Türkçe · 中文
 
 [**🚀 Open the app**](https://mewego.github.io/floorplanner/) · [🐞 Issues](https://github.com/MeWeGo/floorplanner/issues) · [🛠 Developer guide](AGENTS.md)
 
