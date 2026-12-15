@@ -1129,11 +1129,17 @@ for (const k of Object.keys(TPL_FINISH)) {
 /* CAB-PARAM:BEGIN ---------- 參數化系統櫃 / parametric system cabinets ----------
    This block is copied VERBATIM into app.js and mcp/server.js (tests/cabinet-param.test.js compares them).
    It needs the PARTS-ENGINE block above it (PARTS_V, PARTS_MAX, partFin, partR).
-   A furniture item may carry   cab: { v: 1, n?, bays: [{ t, door?, ns?, nd?, dz? }] }
+   A furniture item may carry   cab: { v: 1, n?, kick?, doorsOpen?, on?, was?, bays: [{ t, door?, ns?, nd?, dz? }] }
    - The item's w / d / h (cm) are the outside size, doors and kick board included. Boards are worked out in mm.
    - n = number of bays (桶). bays[i].t = hang (hanging rod under a hat shelf) | shelf (adjustable shelves) |
-     drawer (drawers below, doors above) | open (shelves, no doors). door = doors in the bay, ns = adjustable shelves,
-     nd = drawers, dz = height of the drawer zone (mm, from the top of the kick board).
+     drawer (drawers below, doors above) | open (shelves, no doors) | dresser (斗櫃: drawers only, one every ≈ 300 of
+     carcass height). door = doors in the bay, ns = adjustable shelves, nd = drawers, dz = height of the drawer zone
+     (mm, from the top of the kick board).
+   - kick: 0 = no kick board (疊櫃, stacked): the carcass runs from the bottom of the item, no adjustable feet. Absent = on.
+   - doorsOpen: true = the 3D model shows the doors swung open 90° (to see the shelves). 2D, DXF and the cut list always
+     use the closed doors. A single door opens on the left; in a bay with more, the left half opens left, the rest right.
+   - on / was: this cabinet sits on top of cabinet `on` (上下櫃磁吸, cabStack); `was` = { elev, kick } from before it was
+     stacked, put back when it is dragged off.
    - A field that is absent is worked out from the size with CAB_SPEC (automatic); a number is the user's own value
      (locked), so resizing keeps it. Removing the field goes back to automatic.
    - Build rules (Gary, 2026-12-14): boards 18, back 8 set in a groove 20 from the back (20 cable channel behind it),
@@ -1144,7 +1150,9 @@ for (const k of Object.keys(TPL_FINISH)) {
      2D and 3D and nothing is stretched. Items without cab are untouched. */
 const CAB_V = 1;
 const CAB_SPEC = { t: 18, back: 8, backIn: 20, groove: 8, shelf: 25, gap: 3, doorOff: 2, kick: 100, bayMax: 1000, doorMax: 500, drawerH: 250, pitch: 350, dz: 750, hat: 350, rod: 60 };
-const CAB_TYPES = ['hang', 'shelf', 'drawer', 'open'];
+const CAB_TYPES = ['hang', 'shelf', 'drawer', 'open', 'dresser'];
+const CAB_DRESSER = 300; // 斗櫃: one drawer every ≈ 300 mm of carcass height (Gary, 2026-12-14: 高 ÷ 30 cm)
+const CAB_ND_MAX = 12;
 const CAB_BAYS_MAX = 12;
 const cabInt = (v, a, b) => partFin(v) ? Math.max(a, Math.min(b, Math.round(+v))) : null;
 const cabNew = () => ({ v: CAB_V, bays: [] });
@@ -1153,9 +1161,16 @@ function cleanCab(o) {
   if (!o || typeof o !== 'object' || o.cab == null) return o;
   const c = typeof o.cab === 'object' ? o.cab : {}, q = { v: CAB_V, bays: [] };
   const n = cabInt(c.n, 1, CAB_BAYS_MAX); if (n != null) q.n = n;
+  if (c.kick === 0 || c.kick === false) q.kick = 0;
+  if (c.doorsOpen === true) q.doorsOpen = true;
+  if (typeof c.on === 'string' && c.on && c.on.length <= 64) {
+    q.on = c.on;
+    const w = c.was && typeof c.was === 'object' ? c.was : {}, e = partFin(w.elev) ? Math.max(-500, Math.min(500, +w.elev)) : 0;
+    q.was = { elev: e, kick: w.kick === 0 || w.kick === false ? 0 : 1 };
+  }
   for (const b of (Array.isArray(c.bays) ? c.bays : []).slice(0, CAB_BAYS_MAX)) {
     const s = b && typeof b === 'object' ? b : {}, r = { t: CAB_TYPES.includes(s.t) ? s.t : CAB_TYPES[1] };
-    const door = cabInt(s.door, 0, 4), ns = cabInt(s.ns, 0, 20), nd = cabInt(s.nd, 1, 8), dz = cabInt(s.dz, 200, 1500);
+    const door = cabInt(s.door, 0, 4), ns = cabInt(s.ns, 0, 20), nd = cabInt(s.nd, 1, CAB_ND_MAX), dz = cabInt(s.dz, 200, 1500);
     if (door != null) r.door = door;
     if (ns != null) r.ns = ns;
     if (nd != null) r.nd = nd;
@@ -1176,14 +1191,15 @@ function cabShelfZ(z0, z1, n, th) {
 function cabLayout(o) {
   const S = CAB_SPEC, c = o.cab || {}, cb = Array.isArray(c.bays) ? c.bays : [];
   const W = Math.max(100, (+o.w || 0) * 10), D = Math.max(100, (+o.d || 0) * 10), H = Math.max(300, (+o.h || 0) * 10);
-  const K = Math.min(S.kick, H / 4), cH = H - K, cD = Math.max(50, D - S.t - S.doorOff);
+  const K = c.kick === 0 ? 0 : Math.min(S.kick, H / 4), cH = H - K, cD = Math.max(50, D - S.t - S.doorOff);
   const zb = K + S.t, zt = H - S.t, ih = zt - zb;
   const nAuto = Math.max(1, Math.min(CAB_BAYS_MAX, Math.ceil(W / S.bayMax - 1e-9)));
   const n = c.n != null ? c.n : nAuto, bw = W / n, bays = [];
   for (let i = 0; i < n; i++) {
     const b = cb[i] || {}, t = cabBayType(c, i), x0 = -W / 2 + i * bw, q = { i, t, x0, x1: x0 + bw, w: bw, fronts: [], shelves: [] };
-    q.doorAuto = t === 'open' ? 0 : Math.max(1, Math.ceil(bw / S.doorMax - 1e-9));
-    q.door = b.door != null ? b.door : q.doorAuto;
+    q.doorAuto = t === 'open' || t === 'dresser' ? 0 : Math.max(1, Math.ceil(bw / S.doorMax - 1e-9));
+    q.door = t === 'dresser' ? 0 : b.door != null ? b.door : q.doorAuto;
+    if (t === 'dresser') { q.ndAuto = Math.max(1, Math.min(CAB_ND_MAX, Math.round(cH / CAB_DRESSER))); q.nd = b.nd != null ? b.nd : q.ndAuto; }
     if (t === 'drawer') {
       q.dzAuto = S.dz;
       q.dz = Math.max(S.t + 100, Math.min(b.dz != null ? b.dz : S.dz, ih - 100)); // leaves room for the doors above
@@ -1193,8 +1209,9 @@ function cabLayout(o) {
     }
     const s0 = t === 'drawer' ? K + q.dz : zb, s1 = t === 'hang' ? zt - S.hat - S.shelf : zt;
     if (t === 'hang') { q.hat = zt - S.hat - S.shelf; q.rodZ = q.hat - S.rod; q.nsAuto = 0; q.ns = 0; }
+    else if (t === 'dresser') { q.nsAuto = 0; q.ns = 0; }
     else { q.nsAuto = Math.max(0, Math.round((s1 - s0) / S.pitch) - 1); q.ns = b.ns != null ? b.ns : q.nsAuto; q.shelves = cabShelfZ(s0, s1, q.ns, S.shelf); }
-    q.slots = t === 'open' ? 0 : t === 'drawer' ? Math.max(1, q.door) : q.door;
+    q.slots = t === 'open' ? 0 : t === 'dresser' ? 1 : t === 'drawer' ? Math.max(1, q.door) : q.door;
     bays.push(q);
   }
   // fronts: 3 mm between fronts; a run of bays with the same number of fronts gets equal fronts
@@ -1213,9 +1230,9 @@ function cabLayout(o) {
     });
     run.forEach((q, k) => {
       const e = edges[k], dz0 = q.t === 'drawer' ? K + q.dz : K;
-      if (q.door) for (const [a, z] of e) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: H });
-      if (q.t === 'drawer') {
-        const fh = (q.dz - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1];
+      if (q.door) e.forEach(([a, z], m) => q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: H, hinge: m < e.length / 2 ? 'L' : 'R' }));
+      if (q.t === 'drawer' || q.t === 'dresser') {
+        const zone = q.t === 'dresser' ? H - K + S.gap : q.dz, fh = (zone - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1];
         for (let m = 0; m < q.nd; m++) { const z0 = K + m * (fh + S.gap); q.fronts.push({ kind: 'drawer', x0: a, x1: z, z0, z1: z0 + fh }); }
       }
     });
@@ -1223,8 +1240,9 @@ function cabLayout(o) {
   }
   return { W, D, H, K, cH, cD, n, nAuto, bays };
 }
-// every board (and the hanging rods) with its place (mm boxes) and cut size: L × B × T (mm)
-function cabBoards(o) {
+// every board (and the hanging rods) with its place (mm boxes) and cut size: L × B × T (mm).
+// open = doors swung 90° outwards on their hinge (3D only; the cut size stays the same)
+function cabBoards(o, open) {
   const S = CAB_SPEC, Y = cabLayout(o), { W, D, H, K, cH, cD } = Y, yb = -D / 2, yf = yb + cD, ys = yb + S.backIn + S.back, out = [];
   const add = (kind, bay, T, L, B, x0, x1, y0, y1, z0, z1) => out.push({ kind, bay, T, L, B, x0, x1, y0, y1, z0, z1 });
   for (const q of Y.bays) {
@@ -1237,15 +1255,19 @@ function cabBoards(o) {
     if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) { add('hat', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, q.hat, q.hat + S.shelf); add('rod', q.i, 25, iw, 25, a, z, (ys + yf) / 2 - 12.5, (ys + yf) / 2 + 12.5, q.rodZ - 12.5, q.rodZ + 12.5); }
     for (const sz of q.shelves) add('shelf', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, sz, sz + S.shelf);
-    for (const f of q.fronts) add(f.kind, q.i, S.t, f.z1 - f.z0, f.x1 - f.x0, f.x0, f.x1, yf + S.doorOff, yf + S.doorOff + S.t, f.z0, f.z1);
+    for (const f of q.fronts) {
+      const y0 = yf + S.doorOff, fw = f.x1 - f.x0;
+      if (open && f.kind === 'door') add('door', q.i, S.t, f.z1 - f.z0, fw, f.hinge === 'R' ? f.x1 - S.t : f.x0, f.hinge === 'R' ? f.x1 : f.x0 + S.t, y0, y0 + fw, f.z0, f.z1);
+      else add(f.kind, q.i, S.t, f.z1 - f.z0, fw, f.x0, f.x1, y0, y0 + S.t, f.z0, f.z1);
+    }
   }
-  add('kick', -1, S.t, W, K, -W / 2, W / 2, yf - S.t, yf, 0, K);
+  if (K > 0) add('kick', -1, S.t, W, K, -W / 2, W / 2, yf - S.t, yf, 0, K);
   return out;
 }
 // boards → parts (cm, centre 0,0, z = bottom). Over PARTS_MAX the backs, then the shelves, are left out of the 3D model
-function cabParts(o) {
+function cabParts(o, open) {
   const col = typeof o.color === 'string' ? o.color : '#b08968', cm = v => partR(v / 10);
-  let parts = cabBoards(o).map(b => {
+  let parts = cabBoards(o, open).map(b => {
     const p = { type: b.kind === 'rod' ? 'cyl' : 'box', name: b.kind + (b.bay >= 0 ? ' ' + (b.bay + 1) : ''), x: cm((b.x0 + b.x1) / 2), y: cm((b.y0 + b.y1) / 2), z: cm(b.z0), w: cm(b.x1 - b.x0), d: cm(b.y1 - b.y0), h: cm(b.z1 - b.z0), color: col };
     if (b.kind === 'rod') { p.axis = 'x'; p.color = '#c0c4c8'; p.mat = 'chrome'; }
     return p;
@@ -1265,6 +1287,29 @@ function cabSync(o) {
   o.pbase = { w: +o.w || 0, d: +o.d || 0, h: +o.h || 0 };
   o.partsV = PARTS_V;
   return o;
+}
+// 上下櫃: two cabinets facing the same way (or opposite) → the share of the smaller one's footprint that they overlap (0…1);
+// null when they are turned against each other
+function cabOverlap(a, b) {
+  const dr = ((((+a.rot || 0) - (+b.rot || 0)) % 180) + 180) % 180;
+  if (Math.min(dr, 180 - dr) > 1) return null;
+  const t = (+b.rot || 0) * Math.PI / 180, ux = Math.cos(t), uy = Math.sin(t), dx = (+a.x || 0) - (+b.x || 0), dy = (+a.y || 0) - (+b.y || 0);
+  const du = dx * ux + dy * uy, dv = -dx * uy + dy * ux, aw = +a.w || 0, ad = +a.d || 0, bw = +b.w || 0, bd = +b.d || 0;
+  const ou = Math.max(0, Math.min(du + aw / 2, bw / 2) - Math.max(du - aw / 2, -bw / 2)), ov = Math.max(0, Math.min(dv + ad / 2, bd / 2) - Math.max(dv - ad / 2, -bd / 2));
+  const m = Math.min(aw * ad, bw * bd);
+  return m > 0 ? ou * ov / m : 0;
+}
+// a cabinet stacked on another (cab.on) keeps sitting on its top when the lower one changes height; when the lower one is
+// gone or no longer under it, the link is dropped and it stays where it is. list = the furniture of one floor
+function cabFollow(list) {
+  const by = new Map(list.map(o => [o.id, o]));
+  for (let pass = 0; pass < 4; pass++) for (const o of list) {
+    const c = o.cab; if (!c || !c.on) continue;
+    const b = by.get(c.on), ov = b && b !== o && b.cab ? cabOverlap(o, b) : null;
+    if (ov == null || ov <= 0.5) { delete c.on; delete c.was; continue; }
+    const e = Math.max(-500, Math.min(500, Math.round(((+b.elev || 0) + (+b.h || 0)) * 10) / 10));
+    if (e) o.elev = e; else delete o.elev;
+  }
 }
 /* CAB-PARAM:END */
 /* IFC-IMPORT:BEGIN ---------- IFC içe aktarma (Revit / ArchiCAD / BIM dışa aktarımı) ----------
