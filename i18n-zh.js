@@ -1987,4 +1987,12 @@ globalThis.I18N_ZH = {
   "Make it a parametric cabinet": "改成參數化系統櫃",
   "Editing in the studio ends the parametric cabinet: the boards are no longer worked out again when the size changes. Continue?": "在工作室編輯後就不再是參數化系統櫃：改尺寸時板件不會再自動重算。要繼續嗎？",
   "Edit in studio": "到工作室編輯",
+  "Dresser (all drawers)": "斗櫃 (整桶抽屜)",
+  "Open the doors": "打開門片",
+  "Close the doors": "關上門片",
+  "Doors opened": "門片已打開",
+  "Doors closed": "門片已關上",
+  "Only in 3D: the doors swing open so you can see the shelves. Clicking the cabinet in 3D does the same (Alt + click: select only).": "只在 3D：門片打開，可以看到裡面的層板。在 3D 點櫃子也一樣（Alt + 點一下：只選取）。",
+  "Kick board": "踢腳板",
+  "Off: no kick board, the carcass starts at the very bottom (stacked cabinets). It switches off by itself when the cabinet is stacked on another one.": "關掉：沒有踢腳板，桶身從最底下開始（疊櫃用）。櫃子疊到另一個櫃子上時會自動關掉。",
 };
