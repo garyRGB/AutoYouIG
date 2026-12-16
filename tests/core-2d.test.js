@@ -278,6 +278,7 @@ function makeTemplateSandbox() {
     ${constSrc('CAT_PARTS')}
     ${markerBlock(src, 'CAB-PARAM')}
     ${constSrc('CAT_CAB')}
+    ${constSrc('cabDefault')}
     ${arrayDecl('OPENINGS')}
     ${constSrc('OPDEF')}
     ${constSrc('ROOMCOL')}

@@ -96,8 +96,8 @@ test('cabSync: parts are the real boards at the item size (no stretching), valid
 });
 
 test('app wiring: catalogue, commit, panel, studio confirm, presets, dresser drawers every 30 cm', () => {
-  assert.match(appJs, /const CAT_CAB = \{ sysWard: 1 \}/);
-  assert.match(appJs, /if \(CAT_CAB\[def\.id\] && o\.cab == null\) o\.cab = cabNew\(\);/);
+  assert.match(appJs, /const CAT_CAB = \{ sysWard: \{ bays: \[\{ t: 'hang', nr: 2 \}\] \}/);
+  assert.match(appJs, /if \(CAT_CAB\[def\.id\] && o\.cab == null\) o\.cab = cabDefault\(def\.id\);/);
   assert.match(appJs, /for \(const o of fl\.furn\) if \(o\.cab\) cabSync\(o\);[^\n]*\n  const s = JSON\.stringify\(P\);/, 'commit reworks cabinets before the snapshot');
   assert.match(appJs, /if \(o\.cab && n === 1\) h \+= cabPanelHtml\(o\);/);
   assert.match(appJs, /if \(k === 'cab'\) \{/);
@@ -120,7 +120,7 @@ test('MCP: add_furniture sysWard is a parametric cabinet; update_object reworks 
     const id = r.text.match(/ ([a-z0-9]{6,}) \(/)[1];
     const get = async () => JSON.parse((await c.tool('get_project')).text).floors[0].furn.find(o => o.id === id);
     let o = await get();
-    assert.deepStrictEqual(o.cab, { v: 1, bays: [] });
+    assert.deepStrictEqual(o.cab, { v: 1, bays: [{ t: 'hang', nr: 2 }] }, 'the wardrobe card starts with two hanging rods');
     assert.deepStrictEqual(o.pbase, { w: 240, d: 60, h: 240 });
     r = await c.tool('update_object', { id, props: { w: 180, cab: { v: 1, bays: [{ t: 'hang' }, { t: 'drawer', nd: 4 }] } } });
     assert.ok(!r.err, r.text);
