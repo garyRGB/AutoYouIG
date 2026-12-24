@@ -472,6 +472,32 @@ main {
   flex-shrink: 0;
 }
 
+/* 型錄收折: handle on the library's right edge (it lives in #stage, so it follows the edge); folded = the stage takes the
+   library's width, the tool rail stays. Narrow screens and touch tablets use the 📚 drawer instead (below) */
+#libFold {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 20px;
+  height: 52px;
+  padding: 0 0 3px;
+  justify-content: center;
+  border-color: var(--line-strong);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: 4px 0 12px rgba(0, 0, 0, 0.22);
+}
+#libFold:hover { color: var(--accent); background: var(--panel2); }
+@media (min-width: 1001px) {
+  body.lib-fold #lib { display: none; }
+}
+
 #lib .top {
   padding: 10px;
   border-bottom: 1px solid var(--line);
@@ -1552,7 +1578,7 @@ kbd {
 }
 
 @media (max-width: 1000px) {
-  #lib { display: none; }
+  #lib, #libFold { display: none; }
   #props { width: 240px; }
 }
 
@@ -1597,7 +1623,7 @@ body.lib-open #drawerBg { display: block; }
   body.lib-open #lib { display: flex; position: fixed; top: 0; left: 0; bottom: 0; z-index: 90; width: min(86vw, 320px); box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35); }
 }
 @media (max-width: 1280px) {
-  body.touch-ui #lib { display: none; }
+  body.touch-ui #lib, body.touch-ui #libFold { display: none; }
   body.touch-ui #bLib { display: block; }
   body.touch-ui.lib-open #lib { display: flex; position: fixed; top: 0; left: 0; bottom: 0; z-index: 90; width: min(86vw, 320px); box-shadow: 8px 0 28px rgba(0, 0, 0, 0.35); }
 }

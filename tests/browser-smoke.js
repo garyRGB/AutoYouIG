@@ -5005,6 +5005,42 @@ check('2D export uses the white-paper light palette even in dark theme', async p
 });
 
 // #194: feet and inches as a per-browser display / input unit; the project stays in centimetres.
+check('system cabinet: one door in a 90 cm bay is half wide, left or right from the panel, undo', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const o = mkFurn(BYID.sysLow, 200, 200, 0); F().furn.push(o); commit(); sel = [o.id]; refresh();
+    const it = () => F().furn.find(x => x.id === o.id), q = s => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]');
+    const set = (s, v) => { const el = q(s); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const doors = () => it().parts.filter(p => p.name.startsWith('door')).map(p => p.x + ':' + p.w).join(' ');
+    const out = { two: doors(), side2: !!q('ds') };
+    set('door', '1'); out.left = doors(); out.side1 = !!q('ds'); out.stat = document.querySelector('.cabp').textContent.includes('448.5 × 1 mm');
+    set('ds', 'R'); out.right = doors(); out.sel = q('ds').value;
+    undo(); out.undo = doors();
+    sel = []; refresh(); return out;
+  })()`);
+  if (!/ /.test(r.two) || r.side2 || !r.side1 || !r.stat || r.sel !== 'R' || r.left === r.right || r.undo !== r.left || r.two !== r.left + ' ' + r.right) throw new Error('half door: ' + JSON.stringify(r));
+  return r.left + ' / ' + r.right;
+});
+
+check('library fold: handle hides it, the stage widens around the same centre, remembered after a reload, Furniture tool unfolds', async page => {
+  const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width); return { fold: document.body.classList.contains('lib-fold'), lib: w('#lib'), tools: w('#tools'), stage: w('#stage'), cx: Math.round(c.x), exp: document.querySelector('#libFold').getAttribute('aria-expanded') }; })()`;
+  await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); fit(); })()`);
+  const a = await page.evaluate(state);
+  const b = await page.evaluate(`(document.querySelector('#libFold').click(), ${state})`);
+  try {
+    if (a.fold || a.exp !== 'true' || !b.fold || b.exp !== 'false' || b.lib !== 0 || b.tools !== a.tools || b.stage !== a.stage + a.lib || Math.abs(b.cx - a.cx) > 1) throw new Error('fold: ' + JSON.stringify([a, b]));
+    await sleep(500); // autosave
+    await page.send('Page.reload', {});
+    let up = false;
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    const c = up && await page.evaluate(state);
+    if (!c || !c.fold || c.lib !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
+    const d = await page.evaluate(`(closeModal(), setTool('furn'), ${state})`);
+    if (d.fold || d.lib !== a.lib) throw new Error('Furniture tool did not unfold it: ' + JSON.stringify(d));
+    return 'stage ' + a.stage + ' → ' + b.stage + ' px';
+  } finally { await page.evaluate(`(setLibFold(false), localStorage.removeItem('fp_libfold'), 1)`); }
+});
+
 check('imperial units: labels, panel fields, typed lengths, grid steps, scale bar (#194)', async page => {
   const r = await page.evaluate(`(async () => {
     closeModal(); loadProject(newProject()); addRectWalls(0, 0, 400, 300); commit(); autoRoomAt({ x: 200, y: 150 }, true); commit(); refresh();
