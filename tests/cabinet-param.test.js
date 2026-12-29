@@ -117,13 +117,13 @@ test('MCP: add_furniture sysWard is a parametric cabinet; update_object reworks 
     await c.call('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     await c.tool('new_project', { name: 'Cabinet' });
     let r = await c.tool('add_furniture', { catalogId: 'sysWard', x: 100, y: 100, w: 240 });
-    assert.ok(!r.err, r.text); assert.match(r.text, /parametric cabinet: 3 bays, \d+ parts/);
+    assert.ok(!r.err, r.text); assert.match(r.text, /parametric cabinet: 2 bodies, 4 bays, \d+ parts/);
     const id = r.text.match(/ ([a-z0-9]{6,}) \(/)[1];
     const get = async () => JSON.parse((await c.tool('get_project')).text).floors[0].furn.find(o => o.id === id);
     let o = await get();
     assert.deepStrictEqual(o.cab, { v: 2, bays: [{ t: 'hang' }] }, 'a new cabinet uses the v 2 rules');
     assert.strictEqual(o.parts.filter(p => p.name === 'rod 1').length, 2, 'the wardrobe card starts with two hanging rods');
-    assert.deepStrictEqual(o.pbase, { w: 240, d: 60, h: 240 });
+    assert.deepStrictEqual(o.pbase, { w: 240, d: 60, h: 250 });
     r = await c.tool('update_object', { id, props: { w: 180, cab: { v: 1, bays: [{ t: 'hang' }, { t: 'drawer', nd: 4 }] } } });
     assert.ok(!r.err, r.text);
     o = await get();

@@ -12,24 +12,24 @@ const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, '
   + '\nreturn { cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabSegMove, cabDefault, validateParts };')();
 const r1 = v => Math.round(v * 10) / 10;
 const cab = (segs, w = 45, h = 240, bay) => ({ w, d: 40, h, color: '#b08968', cab: { v: 2, bays: [Object.assign({ t: 'seg', segs }, bay)] } });
-const entry = () => ({ w: 45, d: 40, h: 240, color: '#b08968', cab: E.cabDefault('sysEntry') });
+const entry = () => ({ w: 45, d: 40, h: 250, color: '#b08968', cab: E.cabDefault('sysEntry') });
 const secs = o => E.cabLayout(o).bays[0].segs.list.map(g => [g.k, r1(g.h), r1(g.z0)]);
-const DEF = [['door', 800, 1600], ['open', 700, 900], ['drawer', 200, 700], ['door', 600, 100]];
+const DEF = [['door', 800, 1700], ['open', 800, 900], ['drawer', 200, 700], ['door', 600, 100]];
 
 test('the card: heights and positions, doors hinged on the right, fixed boards behind the fronts', () => {
   const o = entry(), q = E.cabLayout(o).bays[0];
   assert.deepStrictEqual(secs(o), DEF);
-  assert.deepStrictEqual(q.fronts.map(f => [f.kind, f.hinge, r1(f.x1 - f.x0), r1(f.z0), r1(f.z1)]), [['door', 'R', 450, 1600, 2400], ['drawer', undefined, 450, 700, 900], ['door', 'R', 450, 100, 697]], '3 mm between drawer and lower door, off the door');
-  assert.deepStrictEqual(q.segs.divs, [1600, 882, 697]);
-  const op = q.segs.list[1]; assert.deepStrictEqual([op.lo, op.hi], [900, 1600], 'the open height is clear height');
+  assert.deepStrictEqual(q.fronts.map(f => [f.kind, f.hinge, r1(f.x1 - f.x0), r1(f.z0), r1(f.z1)]), [['door', 'R', 450, 1700, 2500], ['drawer', undefined, 450, 700, 900], ['door', 'R', 450, 100, 697]], '3 mm between drawer and lower door, off the door');
+  assert.deepStrictEqual(q.segs.divs, [1700, 882, 697]);
+  const op = q.segs.list[1]; assert.deepStrictEqual([op.lo, op.hi], [900, 1700], 'the open height is clear height');
   assert.deepStrictEqual(q.segs.list.map(g => g.ns), [1, 1, 0, 1], 'shelves every ≈ 35 cm');
   E.cabSync(o); const v = E.validateParts(o); assert.ok(v.ok, v.errors.join('; ')); assert.strictEqual(o.parts.filter(p => p.name === 'divider 1').length, 3);
   const box = E.cabBoards(o, true).filter(b => b.kind === 'box'); assert.ok(box.length === 4 && box.every(b => b.z0 >= 715 && b.z1 <= 882), 'the open drawer box runs between its boards');
 });
 
 test('heights: the automatic section takes the difference, also when the cabinet changes', () => {
-  const o = entry(); o.cab.bays[0].segs[0].h = 1000; assert.deepStrictEqual(secs(o).map(s => s[1]), [1000, 500, 200, 600]);
-  o.h = 220; assert.deepStrictEqual(secs(o).map(s => s[1]), [1000, 300, 200, 600]);
+  const o = entry(); o.cab.bays[0].segs[0].h = 1000; assert.deepStrictEqual(secs(o).map(s => s[1]), [1000, 600, 200, 600]);
+  o.h = 230; assert.deepStrictEqual(secs(o).map(s => s[1]), [1000, 400, 200, 600]);
   const two = cab([{ k: 'door' }, { k: 'open' }, { k: 'door', h: 700 }]); assert.deepStrictEqual(secs(two).map(s => s[1]), [800, 800, 700], 'two automatic ones share it');
   const over = cab([{ k: 'door', h: 1200 }, { k: 'open' }, { k: 'drawer', h: 600 }, { k: 'door', h: 600 }]), q = E.cabLayout(over).bays[0];
   assert.ok(q.over === 180 && q.segs.need === 2480 && q.segs.room === 2300); assert.ok(Math.abs(q.segs.list[3].z0 - 100) < 1e-6, 'drawn smaller, still inside');
@@ -40,9 +40,9 @@ test('heights: the automatic section takes the difference, also when the cabinet
 
 test('position: moving a section, its neighbours give way, never under 8 cm', () => {
   const mv = (m, z, o = entry()) => { E.cabSync(o); E.cabSegMove(o.cab.bays[0], E.cabLayout(o).bays[0].segs, m, z); return secs(o); };
-  assert.deepStrictEqual(mv(2, 900), [['door', 800, 1600], ['open', 500, 1100], ['drawer', 200, 900], ['door', 800, 100]], 'drawer up: lower door higher, open section smaller');
-  assert.deepStrictEqual(mv(0, 1500), [['door', 900, 1500], ['open', 600, 900], ['drawer', 200, 700], ['door', 600, 100]], 'the top door reaches the top, so it gets higher');
-  assert.deepStrictEqual(mv(2, 5000)[1], ['open', 80, 1520]); assert.deepStrictEqual(mv(2, 0)[3], ['door', 80, 100]);
+  assert.deepStrictEqual(mv(2, 900), [['door', 800, 1700], ['open', 600, 1100], ['drawer', 200, 900], ['door', 800, 100]], 'drawer up: lower door higher, open section smaller');
+  assert.deepStrictEqual(mv(0, 1500), [['door', 1000, 1500], ['open', 600, 900], ['drawer', 200, 700], ['door', 600, 100]], 'the top door reaches the top, so it gets higher');
+  assert.deepStrictEqual(mv(2, 5000)[1], ['open', 80, 1620]); assert.deepStrictEqual(mv(2, 0)[3], ['door', 80, 100]);
   assert.deepStrictEqual(mv(3, 500), DEF, 'the lowest one stands on the kick board');
   const full = cab([{ k: 'door', h: 1500 }, { k: 'drawer', h: 200 }, { k: 'door', h: 600 }]);
   assert.deepStrictEqual(mv(1, 800, full).map(s => s[1]), [1400, 200, 700], 'no automatic section: the one above gives way');
@@ -60,7 +60,7 @@ test('hinge per section, two doors over 45 cm, wider cabinets repeat the section
   const o = entry(); delete o.cab.bays[0].segs[3].hg;
   assert.deepStrictEqual(E.cabLayout(o).bays[0].fronts.filter(f => f.kind === 'door').map(f => f.hinge), ['R', 'L']);
   o.w = 60; assert.deepStrictEqual(E.cabLayout(o).bays[0].fronts.filter(f => f.kind === 'door').map(f => f.hinge), ['L', 'R', 'L', 'R']);
-  o.w = 100; const Y = E.cabLayout(o); assert.deepStrictEqual(Y.bays.map(q => [q.t, q.fronts.length]), [['seg', 5], ['seg', 5]]);
+  o.w = 135; const Y = E.cabLayout(o); assert.deepStrictEqual(Y.bays.map(q => [q.t, q.fronts.map(f => f.hinge || '-').join('')]), [['seg', 'LR-LR'], ['seg', 'R-R']], 'three doors: the pair, then the single door');
 });
 
 test('cleanCab: sections held to their limits, default sections, not in a saved (v 1) cabinet', () => {

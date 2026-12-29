@@ -5029,7 +5029,7 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
     const q = (s, m) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]' + (m == null ? '' : '[data-m="' + m + '"]'));
     const set = (s, v, m) => { const el = q(s, m); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
     const n = (it, k) => it().parts.filter(p => p.name.split(' ')[0] === k), hs = it => n(it, 'drawer').map(p => p.h).join(' ');
-    const w = add('sysWardI', 200), out = { inn: hs(w) + ' ' + n(w, 'filler').length + ' ' + n(w, 'door')[0].h };
+    const w = add('sysWardD', 200), out = { card: hs(w) + ' ' + n(w, 'filler').length }; set('dr', 'in'); Object.assign(out, { inn: hs(w) + ' ' + n(w, 'filler').length + ' ' + n(w, 'door')[0].h });
     set('dh', '180', 0); out.typed = hs(w);
     document.querySelector('#props [data-act="cabauto"][data-f="dh"][data-m="0"]').click(); out.auto = hs(w);
     set('dr', 'out'); out.out = n(w, 'filler').length + ' ' + n(w, 'door')[0].h; set('dr', ''); out.none = n(w, 'drawer').length + ' ' + n(w, 'rod').length;
@@ -5039,9 +5039,27 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
     sel = [s().id]; flipSel('h'); out.hinge += at(); undo(); out.hinge += at();
     sel = []; refresh(); return out;
   })()`);
-  const want = { inn: '30 30 2 230', typed: '18 30', auto: '30 30', out: '0 167.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
+  const want = { card: '30 30 0', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '0 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
   if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
   return r.inn + ' / ' + r.typed;
+});
+
+check('system cabinet: three doors per body, bodies, single door side, carcass height and feet from the panel', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const o = mkFurn(BYID.sysWard, 200, 200, 0); F().furn.push(o); commit(); sel = [o.id]; refresh();
+    const it = () => F().furn.find(f => f.id === o.id), q = s => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]');
+    const set = (s, v, el = q(s)) => { if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const w = v => set('', v, document.querySelector('#props [data-k="furn"][data-p="w"]')), ds = () => cabLayout(it()).bays.map((b, i) => (i ? (b.first ? '|' : ' ') : '') + b.door + b.t[0]).join('');
+    const out = { h: it().h + ' ' + q('ch').value, one0: !!q('one') };
+    w('135'); out.three = ds(); set('one', 'L'); out.left = ds(); flipSel('h'); out.flip = ds(); undo(); undo(); out.undo = ds();
+    w('200'); out.five = ds() + ' ' + q('n').value; set('n', '3'); out.typed = ds(); set('n', '1'); out.few = ds() + ' ' + document.querySelectorAll('#props .cabw').length;
+    set('ch', '2200'); out.ch = it().h; set('kick', false); out.kick = it().h + ' ' + q('ch').value; set('kick', true); out.back = it().h;
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { h: '250 2400', one0: false, three: '2h 1s', left: '1s 2h', flip: '2h 1s', undo: '2h 1s', five: '2h 1s|2s 2', typed: '2h|2s|1s', few: '2h 1s|2s 1', ch: 230, kick: '220 2200', back: 230 };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet bodies: ' + JSON.stringify(r));
+  return r.three + ' / ' + r.five;
 });
 
 check('system cabinet: entry cabinet in sections, height / position / hinge / add / delete from the panel', async page => {
@@ -5057,7 +5075,7 @@ check('system cabinet: entry cabinet in sections, height / position / hinge / ad
     flipSel('h'); out.flip = it().cab.bays[0].segs.map(s => s.hg || '-').join('');
     sel = []; refresh(); return out;
   })()`);
-  const want = { def: '800 700 200 600', h: '800 650 250 600', z: '800 450 250 800', auto: '800 350 350 800', hg: '{"k":"door","h":800}', add: '800 225 225 250 800', kind: '800 230 200 250 800', del: '800 450 250 800', flip: 'R---' };
+  const want = { def: '800 800 200 600', h: '800 750 250 600', z: '800 550 250 800', auto: '800 400 400 800', hg: '{"k":"door","h":800,"hg":"L"}', add: '800 275 275 250 800', kind: '800 330 200 250 800', del: '800 550 250 800', flip: 'R--L' };
   if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('entry cabinet: ' + JSON.stringify(r));
   return r.def + ' / ' + r.z;
 });
