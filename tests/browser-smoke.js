@@ -5044,6 +5044,24 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
   return r.inn + ' / ' + r.typed;
 });
 
+check('system cabinet: entry cabinet in sections, height / position / hinge / add / delete from the panel', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const o = mkFurn(BYID.sysEntry, 200, 200, 0); F().furn.push(o); commit(); sel = [o.id]; refresh();
+    const it = () => F().furn.find(f => f.id === o.id), q = (s, m) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"][data-m="' + m + '"]');
+    const set = (s, m, v) => { const el = q(s, m); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const hs = () => cabLayout(it()).bays[0].segs.list.map(g => Math.round(g.h)).join(' '), act = (a, m, x) => document.querySelector('#props [data-act="' + a + '"][data-f="' + x + '"][data-m="' + m + '"]').click();
+    const out = { def: hs() };
+    set('sh', 2, '250'); out.h = hs(); set('sz', 2, '900'); out.z = hs(); act('cabauto', 2, 'sh'); out.auto = hs(); undo(); set('sg', 0, 'L'); out.hg = JSON.stringify(it().cab.bays[0].segs[0]);
+    act('cabseg', 1, 'add'); out.add = hs(); set('sk', 2, 'drawer'); out.kind = hs(); act('cabseg', 2, 'del'); out.del = hs();
+    flipSel('h'); out.flip = it().cab.bays[0].segs.map(s => s.hg || '-').join('');
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { def: '800 700 200 600', h: '800 650 250 600', z: '800 450 250 800', auto: '800 350 350 800', hg: '{"k":"door","h":800}', add: '800 225 225 250 800', kind: '800 230 200 250 800', del: '800 450 250 800', flip: 'R---' };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('entry cabinet: ' + JSON.stringify(r));
+  return r.def + ' / ' + r.z;
+});
+
 check('library fold: handle hides it, the stage widens around the same centre, remembered after a reload, Furniture tool unfolds', async page => {
   const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width); return { fold: document.body.classList.contains('lib-fold'), lib: w('#lib'), tools: w('#tools'), stage: w('#stage'), cx: Math.round(c.x), exp: document.querySelector('#libFold').getAttribute('aria-expanded') }; })()`;
   await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); fit(); })()`);

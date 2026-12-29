@@ -1,5 +1,5 @@
-/* System cabinets, round 3 (Gary, 2026-12-15): a 「系統櫃」 catalogue category with nine parametric cards (wardrobe with
-   two hanging rods and two fixed shelves, since 2026-12-29 also with outer or inner drawers, wall cabinet at 145 cm with no kick board, open shelving, low cabinet with doors,
+/* System cabinets, round 3 (Gary, 2026-12-15): a 「系統櫃」 catalogue category with ten parametric cards (wardrobe with
+   two hanging rods and two fixed shelves, since 2026-12-29 also with outer or inner drawers, entry cabinet in sections, wall cabinet at 145 cm with no kick board, open shelving, low cabinet with doors,
    low cabinet with a full-width drawer on top, TV unit with one drawer, dresser with three drawers), and drawers that
    pull all the way out in 3D when the cabinet is opened (2D / DXF / cut list stay closed). */
 'use strict';
@@ -19,14 +19,14 @@ const S = E.CAB_SPEC2;
 const arr = (src, name) => { const m = src.match(new RegExp('^const ' + name + ' = (\\[.*\\]);', 'm')); assert.ok(m, name); return JSON.parse(m[1].replace(/'/g, '"')); };
 const appCards = () => [...appJs.matchAll(/^  \['(\w+)', (\d+), '[^']*', (\d+), (\d+), (\d+), '[^']*', '\w+', '#\w+', '([^']*)'\],/gm)].map(m => ({ id: m[1], cat: +m[2], w: +m[3], d: +m[4], h: +m[5], en: m[6] }));
 const serverCards = () => [...serverJs.matchAll(/^  \{ id: '(\w+)', cat: (\d+), name: '[^']*', en: '([^']*)', w: (\d+), d: (\d+), h: (\d+),/gm)].map(m => ({ id: m[1], cat: +m[2], w: +m[4], d: +m[5], h: +m[6], en: m[3] }));
-const SYS = { sysWard: [90, 60, 240], sysWardO: [90, 60, 240], sysWardI: [90, 60, 240], sysWall: [80, 35, 70], sysOpen: [100, 35, 200], sysLow: [90, 40, 90], sysLowD: [90, 40, 90], sysTV: [90, 40, 50], sysDresser: [90, 50, 90] };
+const SYS = { sysWard: [90, 60, 240], sysWardO: [90, 60, 240], sysWardI: [90, 60, 240], sysEntry: [45, 40, 240], sysWall: [80, 35, 70], sysOpen: [100, 35, 200], sysLow: [90, 40, 90], sysLowD: [90, 40, 90], sysTV: [90, 40, 50], sysDresser: [90, 50, 90] };
 const card = id => { const [w, d, h] = SYS[id]; return { w, d, h, color: '#b08968', cab: E.cabDefault(id) }; };
 
-test('catalogue: a 系統櫃 category at the end holds the nine parametric cards, and only those', () => {
+test('catalogue: a 系統櫃 category at the end holds the ten parametric cards, and only those', () => {
   const tr = arr(appJs, 'CATS'), en = arr(appJs, 'CATS_EN'), sv = arr(serverJs, 'CATS');
   assert.strictEqual(tr.length, 8); assert.strictEqual(en[7], 'System cabinets'); assert.deepStrictEqual(sv, en, 'server categories = app categories');
   const cards = appCards(), sys = cards.filter(c => c.cat === 7);
-  assert.deepStrictEqual(sys.map(c => c.id), Object.keys(SYS), 'the nine cards, wardrobes first');
+  assert.deepStrictEqual(sys.map(c => c.id), Object.keys(SYS), 'the ten cards, wardrobes first');
   for (const c of sys) assert.deepStrictEqual([c.w, c.d, c.h], SYS[c.id], c.id + ' default size');
   assert.strictEqual(cards.filter(c => c.id === 'sysWard').length, 1, 'the wardrobe is not also left in Bedroom');
   for (const id of ['wardrobe', 'dresser', 'tv', 'cabU', 'shelf']) assert.ok(cards.find(c => c.id === id && c.cat !== 7), 'the old ' + id + ' stays where it was');
