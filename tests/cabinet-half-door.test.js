@@ -1,6 +1,6 @@
 /* System cabinets: one door set by hand in a bay wide enough for two covers half of the bay (Gary, 2026-12-24): as wide
    as each door of a pair, on the left or the right half, hinged on the outer side; the other half stays open.
-   A bay whose automatic layout is one door (≤ 500 mm) keeps its full-width door. */
+   A bay whose automatic layout is one door (≤ 500 mm; v 2 cabinets ≤ 450) keeps its full-width door. */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -63,7 +63,7 @@ test('cleanCab keeps ds only as "R" with one door', () => {
 test('app wiring: Door side select only for a half door, apply, mirror swaps the side', () => {
   assert.match(appJs, /if \(q\.half\) h \+= [^\n]*data-p="ds"/);
   assert.match(appJs, /else if \(p === 'ds'\) \{ if \(v === 'R'\) b\.ds = 'R'; else delete b\.ds; \}/);
-  assert.match(appJs, /if \(m\.cab\) for \(const q of cabLayout\(m\)\.bays\) if \(q\.half\)/);
+  assert.match(appJs, /if \(m\.cab\) for \(const q of cabLayout\(m\)\.bays\) if \(q\.half \|\| q\.hinge\)/);
 });
 
 test('MCP: door 1 + ds on a wide bay', async () => {

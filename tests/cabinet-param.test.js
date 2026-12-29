@@ -1,6 +1,7 @@
 /* Parametric system cabinets (CAB-PARAM): the shared block, Gary's build rules (boards 18 / back 8 in a groove
    20 from the back / shelves 25, depth includes the doors, 3 mm door gaps, 10 cm kick board), the auto layout
-   (bays ≤ 1000, doors ≤ 500, drawer fronts ≈ 250, shelves every ≈ 350), locked values, the app wiring and MCP. */
+   (bays ≤ 1000, doors ≤ 500, drawer fronts ≈ 250, shelves every ≈ 350), locked values, the app wiring and MCP.
+   The layout numbers here are the v 1 rules of saved cabinets; tests/cabinet-rules.test.js has the v 2 ones (2026-12-29). */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -11,7 +12,7 @@ const serverJs = read('mcp/server.js').replace(/\r\n/g, '\n');
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, 'CAB-PARAM')
   + '\nreturn { CAB_SPEC, CAB_TYPES, PARTS_MAX, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, validateParts };')();
-const cab = (w, d, h, c) => ({ w, d, h, color: '#b08968', cab: c || E.cabNew() });
+const cab = (w, d, h, c) => ({ w, d, h, color: '#b08968', cab: c || { v: 1, bays: [] } });
 const doorWidths = Y => Y.bays.flatMap(q => q.fronts.filter(f => f.kind === 'door').map(f => Math.round((f.x1 - f.x0) * 100) / 100));
 
 test('the CAB-PARAM block is identical in app.js and mcp/server.js', () => {
@@ -96,7 +97,7 @@ test('cabSync: parts are the real boards at the item size (no stretching), valid
 });
 
 test('app wiring: catalogue, commit, panel, studio confirm, presets, dresser drawers every 30 cm', () => {
-  assert.match(appJs, /const CAT_CAB = \{ sysWard: \{ bays: \[\{ t: 'hang', nr: 2 \}\] \}/);
+  assert.match(appJs, /const CAT_CAB = \{ sysWard: \{ bays: \[\{ t: 'hang' \}\] \}/);
   assert.match(appJs, /if \(CAT_CAB\[def\.id\] && o\.cab == null\) o\.cab = cabDefault\(def\.id\);/);
   assert.match(appJs, /for \(const o of fl\.furn\) if \(o\.cab\) cabSync\(o\);[^\n]*\n  const s = JSON\.stringify\(P\);/, 'commit reworks cabinets before the snapshot');
   assert.match(appJs, /if \(o\.cab && n === 1\) h \+= cabPanelHtml\(o\);/);
@@ -116,12 +117,13 @@ test('MCP: add_furniture sysWard is a parametric cabinet; update_object reworks 
     await c.call('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     await c.tool('new_project', { name: 'Cabinet' });
     let r = await c.tool('add_furniture', { catalogId: 'sysWard', x: 100, y: 100, w: 240 });
-    assert.ok(!r.err, r.text); assert.match(r.text, /parametric cabinet: 3 bays, \d+ parts/);
+    assert.ok(!r.err, r.text); assert.match(r.text, /parametric cabinet: 2 bodies, 4 bays, \d+ parts/);
     const id = r.text.match(/ ([a-z0-9]{6,}) \(/)[1];
     const get = async () => JSON.parse((await c.tool('get_project')).text).floors[0].furn.find(o => o.id === id);
     let o = await get();
-    assert.deepStrictEqual(o.cab, { v: 1, bays: [{ t: 'hang', nr: 2 }] }, 'the wardrobe card starts with two hanging rods');
-    assert.deepStrictEqual(o.pbase, { w: 240, d: 60, h: 240 });
+    assert.deepStrictEqual(o.cab, { v: 2, bays: [{ t: 'hang' }] }, 'a new cabinet uses the v 2 rules');
+    assert.strictEqual(o.parts.filter(p => p.name === 'rod 1').length, 2, 'the wardrobe card starts with two hanging rods');
+    assert.deepStrictEqual(o.pbase, { w: 240, d: 60, h: 250 });
     r = await c.tool('update_object', { id, props: { w: 180, cab: { v: 1, bays: [{ t: 'hang' }, { t: 'drawer', nd: 4 }] } } });
     assert.ok(!r.err, r.text);
     o = await get();

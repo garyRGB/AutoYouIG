@@ -5022,6 +5022,64 @@ check('system cabinet: one door in a 90 cm bay is half wide, left or right from 
   return r.left + ' / ' + r.right;
 });
 
+check('system cabinet: inner drawers wardrobe, one drawer height typed and back to automatic, outer drawers, old cabinet to the new rules', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const add = (id, x, v) => { const o = mkFurn(BYID[id], x, 200, 0); if (v) o.cab.v = v; F().furn.push(o); commit(); sel = [o.id]; refresh(); return () => F().furn.find(f => f.id === o.id); };
+    const q = (s, m) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]' + (m == null ? '' : '[data-m="' + m + '"]'));
+    const set = (s, v, m) => { const el = q(s, m); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const n = (it, k) => it().parts.filter(p => p.name.split(' ')[0] === k), hs = it => n(it, 'drawer').map(p => p.h).join(' ');
+    const w = add('sysWardD', 200), out = { card: hs(w) + ' ' + n(w, 'filler').length }; set('dr', 'in'); Object.assign(out, { inn: hs(w) + ' ' + n(w, 'filler').length + ' ' + n(w, 'door')[0].h });
+    set('dh', '180', 0); out.typed = hs(w);
+    document.querySelector('#props [data-act="cabauto"][data-f="dh"][data-m="0"]').click(); out.auto = hs(w);
+    set('dr', 'out'); out.out = n(w, 'filler').length + ' ' + n(w, 'door')[0].h; set('dr', ''); out.none = n(w, 'drawer').length + ' ' + n(w, 'rod').length;
+    const l = add('sysLow', 500, 1); out.old = n(l, 'rail').length; document.querySelector('#props [data-act="cabv2"]').click(); out.now = n(l, 'rail').length + ' ' + l().cab.v + ' ' + !!document.querySelector('#props [data-act="cabv2"]');
+    const s = add('sysLow', 800), at = () => { const p = cabParts(s(), true).parts.find(x => x.name.startsWith('door')); return p.x < 0 ? 'L' : 'R'; };
+    s().w = 40; commit(); refresh(); out.hinge = at(); set('hg', 'R'); out.hinge += at();
+    sel = [s().id]; flipSel('h'); out.hinge += at(); undo(); out.hinge += at();
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { card: '30 30 0', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '0 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
+  return r.inn + ' / ' + r.typed;
+});
+
+check('system cabinet: three doors per body, bodies, single door side, carcass height and feet from the panel', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const o = mkFurn(BYID.sysWard, 200, 200, 0); F().furn.push(o); commit(); sel = [o.id]; refresh();
+    const it = () => F().furn.find(f => f.id === o.id), q = s => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]');
+    const set = (s, v, el = q(s)) => { if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const w = v => set('', v, document.querySelector('#props [data-k="furn"][data-p="w"]')), ds = () => cabLayout(it()).bays.map((b, i) => (i ? (b.first ? '|' : ' ') : '') + b.door + b.t[0]).join('');
+    const out = { h: it().h + ' ' + q('ch').value, one0: !!q('one') };
+    w('135'); out.three = ds(); set('one', 'L'); out.left = ds(); flipSel('h'); out.flip = ds(); undo(); undo(); out.undo = ds();
+    w('200'); out.five = ds() + ' ' + q('n').value; set('n', '3'); out.typed = ds(); set('n', '1'); out.few = ds() + ' ' + document.querySelectorAll('#props .cabw').length;
+    set('ch', '2200'); out.ch = it().h; set('kick', false); out.kick = it().h + ' ' + q('ch').value; set('kick', true); out.back = it().h;
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { h: '250 2400', one0: false, three: '2h 1s', left: '1s 2h', flip: '2h 1s', undo: '2h 1s', five: '2h 1s|2s 2', typed: '2h|2s|1s', few: '2h 1s|2s 1', ch: 230, kick: '220 2200', back: 230 };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet bodies: ' + JSON.stringify(r));
+  return r.three + ' / ' + r.five;
+});
+
+check('system cabinet: entry cabinet in sections, height / position / hinge / add / delete from the panel', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const o = mkFurn(BYID.sysEntry, 200, 200, 0); F().furn.push(o); commit(); sel = [o.id]; refresh();
+    const it = () => F().furn.find(f => f.id === o.id), q = (s, m) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"][data-m="' + m + '"]');
+    const set = (s, m, v) => { const el = q(s, m); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const hs = () => cabLayout(it()).bays[0].segs.list.map(g => Math.round(g.h)).join(' '), act = (a, m, x) => document.querySelector('#props [data-act="' + a + '"][data-f="' + x + '"][data-m="' + m + '"]').click();
+    const out = { def: hs() };
+    set('sh', 2, '250'); out.h = hs(); set('sz', 2, '900'); out.z = hs(); act('cabauto', 2, 'sh'); out.auto = hs(); undo(); set('sg', 0, 'L'); out.hg = JSON.stringify(it().cab.bays[0].segs[0]);
+    act('cabseg', 1, 'add'); out.add = hs(); set('sk', 2, 'drawer'); out.kind = hs(); act('cabseg', 2, 'del'); out.del = hs();
+    flipSel('h'); out.flip = it().cab.bays[0].segs.map(s => s.hg || '-').join('');
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { def: '800 800 200 600', h: '800 750 250 600', z: '800 550 250 800', auto: '800 400 400 800', hg: '{"k":"door","h":800,"hg":"L"}', add: '800 275 275 250 800', kind: '800 330 200 250 800', del: '800 550 250 800', flip: 'R--L' };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('entry cabinet: ' + JSON.stringify(r));
+  return r.def + ' / ' + r.z;
+});
+
 check('library fold: handle hides it, the stage widens around the same centre, remembered after a reload, Furniture tool unfolds', async page => {
   const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width); return { fold: document.body.classList.contains('lib-fold'), lib: w('#lib'), tools: w('#tools'), stage: w('#stage'), cx: Math.round(c.x), exp: document.querySelector('#libFold').getAttribute('aria-expanded') }; })()`;
   await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); fit(); })()`);
@@ -5030,9 +5088,10 @@ check('library fold: handle hides it, the stage widens around the same centre, r
   try {
     if (a.fold || a.exp !== 'true' || !b.fold || b.exp !== 'false' || b.lib !== 0 || b.tools !== a.tools || b.stage !== a.stage + a.lib || Math.abs(b.cx - a.cx) > 1) throw new Error('fold: ' + JSON.stringify([a, b]));
     await sleep(500); // autosave
+    await page.evaluate(`(window.__beforeReload = 1)`); // the old page still answers for a moment: wait for the new one
     await page.send('Page.reload', {});
     let up = false;
-    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`!window.__beforeReload && typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
     const c = up && await page.evaluate(state);
     if (!c || !c.fold || c.lib !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
     const d = await page.evaluate(`(closeModal(), setTool('furn'), ${state})`);
@@ -5051,9 +5110,10 @@ check('side panel fold: handle hides it, the stage widens around the same centre
     const s = await page.evaluate(`(sel = [F().walls[0].id], refresh(), ${state})`);
     if (!s.fold || !s.on || b.on) throw new Error('selection: ' + JSON.stringify([b, s]));
     await sleep(500); // autosave
+    await page.evaluate(`(window.__beforeReload = 1)`); // the old page still answers for a moment: wait for the new one
     await page.send('Page.reload', {});
     let up = false;
-    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`!window.__beforeReload && typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
     const c = up && await page.evaluate(state);
     if (!c || !c.fold || c.props !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
     const d = await page.evaluate(`(closeModal(), setTool('terrain'), ${state})`);

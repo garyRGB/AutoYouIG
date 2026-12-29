@@ -10,7 +10,7 @@ const { read, markerBlock } = require('./helpers/repo');
 const appJs = read('app.js').replace(/\r\n/g, '\n');
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, 'CAB-PARAM')
-  + '\nreturn { CAB_SPEC, CAB_TYPES, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, cabOverlap, cabFollow, validateParts };')();
+  + '\nreturn { CAB_SPEC, CAB_TYPES, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, cabOverlap, cabFollow, cabKick, validateParts };')();
 const cab = (w, d, h, c) => ({ w, d, h, color: '#b08968', cab: c || E.cabNew() });
 
 // cabSnap lives outside the shared block (it reads the floor and ui.snap): cut it out of app.js and run it with stubs
@@ -18,11 +18,11 @@ const snapSrc = appJs.slice(appJs.indexOf('const CAB_SNAP ='), appJs.indexOf('/*
 const ui = { snap: true };
 let floor = { furn: [] };
 // eslint-disable-next-line no-new-func
-const cabSnap = new Function('ui', 'F', 'cabOverlap',
+const cabSnap = new Function('ui', 'F', 'cabOverlap', 'cabKick',
   'const clamp = (v, a, b) => Math.max(a, Math.min(b, v));\n'
   + "const FURN_ELEV_MAX = 500, furnElev = o => (o && +o.elev ? Math.max(-FURN_ELEV_MAX, Math.min(FURN_ELEV_MAX, +o.elev)) : 0);\n"
   + "const NO_TILT_K = new Set(['stairs', 'ramp', 'roof']), furnTilted = o => !!(o && !NO_TILT_K.has(o.k) && (+o.rx || +o.ry));\n"
-  + snapSrc + '\nreturn cabSnap;')(ui, () => floor, E.cabOverlap);
+  + snapSrc + '\nreturn cabSnap;')(ui, () => floor, E.cabOverlap, E.cabKick);
 const item = (id, x, y, w, d, h, extra) => Object.assign({ id, k: 'sysWard', x, y, w, d, h, rot: 0, cab: E.cabNew() }, extra || {});
 const copy = o => JSON.parse(JSON.stringify(o));
 
@@ -119,14 +119,16 @@ test('cabSnap: more than half on top = stacked, kick board off; dragged off agai
   const low = item('a', 0, 0, 90, 60, 90), up = item('b', 4, -3, 90, 60, 150); floor = { furn: [low, up] };
   const g = copy(up);
   cabSnap(up, g, false);
-  assert.deepStrictEqual([up.x, up.y, up.w, up.d, up.h], [0, 0, 90, 60, 150], 'corners lined up, same size');
+  assert.deepStrictEqual([up.x, up.y, up.w, up.d, up.h], [0, 0, 90, 60, 140], 'corners lined up, same carcass: only the feet and kick board come off');
   assert.strictEqual(up.elev, 90, 'sits on the top of the lower one');
   assert.strictEqual(up.cab.kick, 0, 'kick board switched off');
   assert.strictEqual(up.cab.on, 'a');
   const g2 = copy(up); up.x = 300; up.y = 0;
   cabSnap(up, g2, false);
   assert.strictEqual(up.elev, undefined, 'back on the floor');
-  assert.strictEqual(up.cab.kick, undefined, 'kick board back on');
+  assert.strictEqual(up.cab.kick, undefined, 'kick board back on'); assert.strictEqual(up.h, 150, 'on its feet again');
+  const old = item('c', 4, -3, 90, 60, 150, { cab: { v: 1, bays: [] } }); floor = { furn: [low, old] };
+  cabSnap(old, copy(old), false); assert.deepStrictEqual([old.h, old.cab.kick], [150, 0], 'a saved (v 1) cabinet keeps its outside height, as before');
   assert.strictEqual(up.cab.on, undefined);
 });
 
