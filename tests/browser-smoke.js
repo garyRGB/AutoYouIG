@@ -5039,7 +5039,7 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
     sel = [s().id]; flipSel('h'); out.hinge += at(); undo(); out.hinge += at();
     sel = []; refresh(); return out;
   })()`);
-  const want = { card: '30 30 0', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '0 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
+  const want = { card: '30 30 2', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '2 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
   if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
   return r.inn + ' / ' + r.typed;
 });
