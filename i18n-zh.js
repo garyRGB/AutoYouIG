@@ -2041,7 +2041,7 @@ globalThis.I18N_ZH = {
   "System cabinets": "系統櫃",
   "System Entry Cabinet": "玄關高櫃",
   "System Wall Cabinet": "系統吊櫃",
-  "Sections (door / drawer / open)": "分段 (門／抽／開放)",
+  "Sections (door / drawer / open)": "分段 (門＋抽)",
   "Door section": "門片",
   "Drawer section": "抽屜",
   "Open section": "開放格",
