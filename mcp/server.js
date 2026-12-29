@@ -1138,7 +1138,7 @@ for (const k of Object.keys(TPL_FINISH)) {
 /* CAB-PARAM:BEGIN ---------- 參數化系統櫃 / parametric system cabinets ----------
    This block is copied VERBATIM into app.js and mcp/server.js (tests/cabinet-param.test.js compares them).
    It needs the PARTS-ENGINE block above it (PARTS_V, PARTS_MAX, partFin, partR).
-   A furniture item may carry   cab: { v: 1 | 2, n?, kick?, doorsOpen?, on?, was?, bays: [{ t, door?, ds?, ns?, nd?, dz?, nr?, dtop?, dr?, dh?, hd?, fg? }] }
+   A furniture item may carry   cab: { v: 1 | 2, n?, kick?, doorsOpen?, on?, was?, bays: [{ t, door?, ds?, ns?, nd?, dz?, nr?, dtop?, hg?, dr?, dh?, hd?, fg? }] }
    - v = which rules work out the automatic values. 1 = cabinets saved before 2026-12-29: they keep the sizes and door
      counts they were drawn with (CAB_SPEC). 2 = every newly placed cabinet (CAB_SPEC2, "v 2" below).
    - The item's w / d / h (cm) are the outside size, doors and kick board included. Boards are worked out in mm.
@@ -1149,6 +1149,8 @@ for (const k of Object.keys(TPL_FINISH)) {
    - One door set by hand in a bay wide enough for two (automatic > 1) covers half of the bay: as wide as each door of a
      pair, hinged on the outer side; the other half stays open (Gary, 2026-12-24). ds = 'R': on the right half (absent =
      left). A bay narrow enough for one door (≤ 500) keeps its full-width door.
+   - hg = 'R': a full-width single door has its hinges on the right, so it opens from the left (absent = hinges on the left;
+     Gary, 2026-12-29). A half door always hinges on the outer side: there is no board in the middle to hinge on.
    - nr (hang only) = hanging rods, 1 or 2. 2 = a second fixed shelf (固格) in the middle of the space under the hat
      shelf, so there are two equal hanging zones, each with a rod 50 under its 固格 (Gary, 2026-12-15).
    - dtop (drawer only) = true: the drawers sit at the top (dz measured down from the top of the item, automatic = one
@@ -1156,7 +1158,7 @@ for (const k of Object.keys(TPL_FINISH)) {
    - kick: 0 = no kick board (疊櫃, stacked): the carcass runs from the bottom of the item, no adjustable feet. Absent = on.
    - doorsOpen: true = the 3D model shows the doors swung open 90° (to see the shelves) and the drawers pulled all the
      way out (full-extension slides, a plain drawer box drawn behind each front). 2D, DXF and the cut list always use the
-     closed doors and drawers. A full-width single door opens on the left; in a bay with more, the left half opens left, the rest right.
+     closed doors and drawers. A full-width single door turns on its hg side; in a bay with more, the left half opens left, the rest right.
    - on / was: this cabinet sits on top of cabinet `on` (上下櫃磁吸, cabStack); `was` = { elev, kick } from before it was
      stacked, put back when it is dragged off.
    - A field that is absent is worked out from the size with CAB_SPEC (automatic); a number is the user's own value
@@ -1210,6 +1212,7 @@ function cleanCab(o) {
     const door = cabInt(s.door, 0, 4), ns = cabInt(s.ns, 0, 20), nd = cabInt(s.nd, 1, CAB_ND_MAX), dz = cabInt(s.dz, 200, 1500), nr = cabInt(s.nr, 1, 2);
     if (door != null) r.door = door;
     if (door === 1 && s.ds === 'R') r.ds = 'R';
+    if (s.hg === 'R' && r.t !== 'open' && r.t !== 'dresser') r.hg = 'R';
     if (ns != null) r.ns = ns;
     if (nd != null) r.nd = nd;
     if (dz != null && !v2) r.dz = dz;
@@ -1270,6 +1273,7 @@ function cabLayout(o) {
     q.doorAuto = t === 'open' || t === 'dresser' ? 0 : Math.max(1, Math.ceil(bw / S.doorMax - 1e-9));
     q.door = t === 'dresser' ? 0 : b.door != null ? b.door : q.doorAuto;
     q.half = q.door === 1 && q.doorAuto > 1 ? (b.ds === 'R' ? 'R' : 'L') : null; // one door in a wide bay: which half it covers
+    q.hinge = q.door === 1 && !q.half ? (b.hg === 'R' ? 'R' : 'L') : null; // full-width single door: hinge side
     if (t === 'dresser') { q.ndAuto = Math.max(1, Math.min(CAB_ND_MAX, Math.round(cH / CAB_DRESSER))); q.nd = b.nd != null ? b.nd : q.ndAuto; }
     if (v2) {
       const at = t === 'drawer' ? b.dr || 'out' : t === 'hang' ? b.dr : t === 'dresser' ? 'out' : null; // where the drawers are
@@ -1322,7 +1326,7 @@ function cabLayout(o) {
     });
     run.forEach((q, k) => {
       const e = edges[k], dz0 = q.out && !q.top ? K + q.dz : K, dz1 = q.out && q.top ? H - q.dz : H;
-      if (q.door) e.forEach(([a, z], m) => { const hinge = m < e.length / 2 ? 'L' : 'R'; if (!q.half || q.half === hinge) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: dz1, hinge }); });
+      if (q.door) e.forEach(([a, z], m) => { const hinge = q.hinge || (m < e.length / 2 ? 'L' : 'R'); if (!q.half || q.half === hinge) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: dz1, hinge }); });
       if (q.stack) {
         const st = q.stack, inn = q.dr === 'in'; // from the top drawer down
         let z1 = inn ? (q.top ? q.in[1] - S.gap : q.in[1] - st.tail) : q.top ? H : K + st.zone - st.tail;
@@ -4922,7 +4926,7 @@ tool('add_furniture',
     lightColor: { type: 'string', description: 'Light fixtures only: custom light colour #rrggbb (overrides kelvin).' },
     beam: { type: 'number', description: 'Spot fixtures only (downlight, trackSpot): beam angle in degrees (10–120).' },
     rmat: { type: 'string', enum: Object.keys(ROOF_MATS), description: 'Roof only: covering tile | shingle | metal | slate | concrete | none (default tile; flat concrete).' },
-    cab: { type: 'object', description: 'System cabinets only (catalogIds sysWard, sysWardO, sysWardI, sysWall, sysOpen, sysLow, sysLowD, sysTV, sysDresser: parametric): {n?, kick?, doorsOpen?, bays: [{t: hang|shelf|drawer|open|dresser, door?, ds?, ns?, nd?, dh?, dr?, hd?, fg?, nr?, dtop?}]}. Left out, each card starts with its own layout (wardrobe: 2 hanging rods; sysWardO: drawers under the rod with their fronts showing, doors above; sysWardI: the same drawers behind full-height doors; wall cabinet: no kick board, 145 cm up; low cabinet with drawer: drawer on top). n = bays (桶), door = doors in a bay (1 in a bay over 45 cm = a door over half of it, the other half open; ds = "R" puts it on the right half, absent = left), ns = adjustable shelves, nd = drawers, dh = drawer front heights in mm, the top drawer first, null = automatic, dr = "out" | "in" = drawers under the rod of a hang bay with visible fronts / behind the doors (a drawer bay: "in", absent = out), hd = "flat" = 3 mm between drawer fronts (absent = bevelled finger pull), fg = finger gap in mm, nr = hanging rods (hang: 1 or 2, 2 = a fixed shelf in the middle), dtop = true: drawers on top (drawer), kick = 0: no kick board, doorsOpen = true: doors open and drawers pulled out in 3D. Leave a field out to have it worked out from w/d/h (one door 20–45 cm wide, bays with doors ≤ 90 cm, without ≤ 100 cm, drawer fronts 30 cm, finger gap 2 cm, 2 rods only when each zone keeps 90 cm, shelves every ≈ 35 cm); a number locks it. Boards: carcass 18 mm, back 8 mm in a groove 20 mm from the back with horizontal back rails behind it, shelves 25 mm, depth includes the doors, 10 cm kick board. Cabinets from older projects have v: 1 and keep their old sizes; v: 2 switches one to these rules. Change it later with update_object {cab: …}.' },
+    cab: { type: 'object', description: 'System cabinets only (catalogIds sysWard, sysWardO, sysWardI, sysWall, sysOpen, sysLow, sysLowD, sysTV, sysDresser: parametric): {n?, kick?, doorsOpen?, bays: [{t: hang|shelf|drawer|open|dresser, door?, ds?, hg?, ns?, nd?, dh?, dr?, hd?, fg?, nr?, dtop?}]}. Left out, each card starts with its own layout (wardrobe: 2 hanging rods; sysWardO: drawers under the rod with their fronts showing, doors above; sysWardI: the same drawers behind full-height doors; wall cabinet: no kick board, 145 cm up; low cabinet with drawer: drawer on top). n = bays (桶), door = doors in a bay (1 in a bay over 45 cm = a door over half of it, the other half open; ds = "R" puts it on the right half, absent = left), hg = "R" = a full-width single door has its hinges on the right and opens from the left (absent = hinges on the left), ns = adjustable shelves, nd = drawers, dh = drawer front heights in mm, the top drawer first, null = automatic, dr = "out" | "in" = drawers under the rod of a hang bay with visible fronts / behind the doors (a drawer bay: "in", absent = out), hd = "flat" = 3 mm between drawer fronts (absent = bevelled finger pull), fg = finger gap in mm, nr = hanging rods (hang: 1 or 2, 2 = a fixed shelf in the middle), dtop = true: drawers on top (drawer), kick = 0: no kick board, doorsOpen = true: doors open and drawers pulled out in 3D. Leave a field out to have it worked out from w/d/h (one door 20–45 cm wide, bays with doors ≤ 90 cm, without ≤ 100 cm, drawer fronts 30 cm, finger gap 2 cm, 2 rods only when each zone keeps 90 cm, shelves every ≈ 35 cm); a number locks it. Boards: carcass 18 mm, back 8 mm in a groove 20 mm from the back with horizontal back rails behind it, shelves 25 mm, depth includes the doors, 10 cm kick board. Cabinets from older projects have v: 1 and keep their old sizes; v: 2 switches one to these rules. Change it later with update_object {cab: …}.' },
     pts: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }, description: 'Roof only: optional custom polygon footprint corners [{x, y}, ...] in local cm relative to centre (x, y) (default hip if roofType omitted).' },
     floorIndex: floorArg,
   },

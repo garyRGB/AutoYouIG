@@ -103,6 +103,21 @@ test('back rails: horizontal, 80 × 18, by height and wall / floor cabinet', () 
   assert.ok(wide.dropped > 0 && wide.parts.length <= E.PARTS_MAX && wide.parts.some(p => p.name.startsWith('back')), 'over 64 parts the hidden rails go first');
 });
 
+test('a full-width single door: hinges on the left or on the right, also in a saved cabinet; closed boards do not change', () => {
+  const o = (v, w, bay) => ({ w, d: 40, h: 90, color: '#b08968', cab: { v, bays: [Object.assign({ t: 'shelf' }, bay)] } });
+  const open = x => { const b = E.cabBoards(x, true).find(k => k.kind === 'door'); return [b.x0, b.x1]; };
+  for (const v of [1, 2]) {
+    assert.strictEqual(E.cabLayout(o(v, 40)).bays[0].hinge, 'L', 'left unless chosen');
+    assert.deepStrictEqual(open(o(v, 40)), [-200, -182]); assert.deepStrictEqual(open(o(v, 40, { hg: 'R' })), [182, 200], 'turns on the right edge');
+    assert.deepStrictEqual(E.cabSync(o(v, 40, { hg: 'R' })).parts, E.cabSync(o(v, 40)).parts, 'closed: the same boards');
+    assert.deepStrictEqual(E.cleanCab(o(v, 40, { hg: 'R' })).cab.bays[0], { t: 'shelf', hg: 'R' });
+    assert.strictEqual(E.cabLayout(o(v, 90, { hg: 'R' })).bays[0].hinge, null, 'two doors: each on its outer side');
+    const half = E.cabLayout(o(v, 90, { door: 1, hg: 'R' })).bays[0]; assert.deepStrictEqual([half.hinge, half.fronts[0].hinge], [null, 'L'], 'a half door hinges on its outer side');
+  }
+  assert.deepStrictEqual(E.cleanCab(o(2, 40, { t: 'open', hg: 'R' })).cab.bays[0], { t: 'open' }); assert.deepStrictEqual(E.cleanCab(o(2, 40, { hg: 'L' })).cab.bays[0], { t: 'shelf' });
+  assert.match(appJs, /if \(q\.hinge\) h \+= [^\n]*data-p="hg"/); assert.match(appJs, /else if \(p === 'hg'\) \{ if \(v === 'R'\) b\.hg = 'R'; else delete b\.hg; \}/);
+});
+
 test('cleanCab: the new fields only in v 2, held to their limits; a bay gets its own settings before it is changed', () => {
   const b = (s, v) => E.cleanCab({ cab: { v, bays: [s] } }).cab.bays[0];
   assert.deepStrictEqual(b({ t: 'hang', dr: 'in', nd: 3, dh: [200, 'x', 9999, null], hd: 'flat', fg: 99, nr: 1 }, 2), { t: 'hang', nd: 3, nr: 1, dr: 'in', dh: [200, null, 1500], hd: 'flat', fg: 60 });

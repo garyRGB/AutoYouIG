@@ -5034,9 +5034,12 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
     document.querySelector('#props [data-act="cabauto"][data-f="dh"][data-m="0"]').click(); out.auto = hs(w);
     set('dr', 'out'); out.out = n(w, 'filler').length + ' ' + n(w, 'door')[0].h; set('dr', ''); out.none = n(w, 'drawer').length + ' ' + n(w, 'rod').length;
     const l = add('sysLow', 500, 1); out.old = n(l, 'rail').length; document.querySelector('#props [data-act="cabv2"]').click(); out.now = n(l, 'rail').length + ' ' + l().cab.v + ' ' + !!document.querySelector('#props [data-act="cabv2"]');
+    const s = add('sysLow', 800), at = () => { const p = cabParts(s(), true).parts.find(x => x.name.startsWith('door')); return p.x < 0 ? 'L' : 'R'; };
+    s().w = 40; commit(); refresh(); out.hinge = at(); set('hg', 'R'); out.hinge += at();
+    sel = [s().id]; flipSel('h'); out.hinge += at(); undo(); out.hinge += at();
     sel = []; refresh(); return out;
   })()`);
-  const want = { inn: '30 30 2 230', typed: '18 30', auto: '30 30', out: '0 167.7', none: '0 2', old: 0, now: '1 2 false' };
+  const want = { inn: '30 30 2 230', typed: '18 30', auto: '30 30', out: '0 167.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
   if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
   return r.inn + ' / ' + r.typed;
 });

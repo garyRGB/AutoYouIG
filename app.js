@@ -1022,7 +1022,7 @@ function mirrorObjs(os, o, u, opsOf = w => F().ops.filter(op => op.wall === w.id
       if ((m.k === 'poly' || m.k === 'roof') && Array.isArray(m.pts)) m.pts = m.pts.map(q => ({ x: -q.x, y: q.y })).reverse();
       if (m.k === 'roof' && Array.isArray(m.faces)) m.faces = m.faces.map(f => f.map(q => [-q[0], q[1], q[2]]).reverse());
       if (isParamRoof(m) && m.ridgeDir === 'd') m.rot = normDeg(m.rot + 180); // mahya d boyunca: kaçıklık / tek eğim yerel x'te, yerel y'ye göre simetrik → 180° = x aynası
-      if (m.cab) for (const q of cabLayout(m).bays) if (q.half) { cabFill(m.cab, q.i + 1); if (q.half === 'L') m.cab.bays[q.i].ds = 'R'; else delete m.cab.bays[q.i].ds; } // 單門半寬: yarım kapak öbür yana geçer
+      if (m.cab) for (const q of cabLayout(m).bays) if (q.half || q.hinge) { cabFill(m.cab, q.i + 1); const b = m.cab.bays[q.i], k = q.half ? 'ds' : 'hg'; if ((q.half || q.hinge) === 'L') b[k] = 'R'; else delete b[k]; } // 單片門: yarım kapak / menteşe öbür yana geçer
       if (m.ry) m.ry = (360 - m.ry) % 360; // yerel x aynası: Y eğimi ters döner, X eğimi aynı kalır
       if (Array.isArray(m.parts)) m.parts = m.parts.map(q => { const r = Object.assign({}, q, { x: -q.x }); if (q.rot) r.rot = (360 - q.rot) % 360; if (q.ry) r.ry = (360 - q.ry) % 360; if (q.pts) r.pts = q.pts.map(t => ({ x: -t.x, y: t.y })).reverse(); return r; });
     } else if (kind === 'text') {
@@ -4249,7 +4249,7 @@ for (const k of Object.keys(TPL_FINISH)) {
 /* CAB-PARAM:BEGIN ---------- 參數化系統櫃 / parametric system cabinets ----------
    This block is copied VERBATIM into app.js and mcp/server.js (tests/cabinet-param.test.js compares them).
    It needs the PARTS-ENGINE block above it (PARTS_V, PARTS_MAX, partFin, partR).
-   A furniture item may carry   cab: { v: 1 | 2, n?, kick?, doorsOpen?, on?, was?, bays: [{ t, door?, ds?, ns?, nd?, dz?, nr?, dtop?, dr?, dh?, hd?, fg? }] }
+   A furniture item may carry   cab: { v: 1 | 2, n?, kick?, doorsOpen?, on?, was?, bays: [{ t, door?, ds?, ns?, nd?, dz?, nr?, dtop?, hg?, dr?, dh?, hd?, fg? }] }
    - v = which rules work out the automatic values. 1 = cabinets saved before 2026-12-29: they keep the sizes and door
      counts they were drawn with (CAB_SPEC). 2 = every newly placed cabinet (CAB_SPEC2, "v 2" below).
    - The item's w / d / h (cm) are the outside size, doors and kick board included. Boards are worked out in mm.
@@ -4260,6 +4260,8 @@ for (const k of Object.keys(TPL_FINISH)) {
    - One door set by hand in a bay wide enough for two (automatic > 1) covers half of the bay: as wide as each door of a
      pair, hinged on the outer side; the other half stays open (Gary, 2026-12-24). ds = 'R': on the right half (absent =
      left). A bay narrow enough for one door (≤ 500) keeps its full-width door.
+   - hg = 'R': a full-width single door has its hinges on the right, so it opens from the left (absent = hinges on the left;
+     Gary, 2026-12-29). A half door always hinges on the outer side: there is no board in the middle to hinge on.
    - nr (hang only) = hanging rods, 1 or 2. 2 = a second fixed shelf (固格) in the middle of the space under the hat
      shelf, so there are two equal hanging zones, each with a rod 50 under its 固格 (Gary, 2026-12-15).
    - dtop (drawer only) = true: the drawers sit at the top (dz measured down from the top of the item, automatic = one
@@ -4267,7 +4269,7 @@ for (const k of Object.keys(TPL_FINISH)) {
    - kick: 0 = no kick board (疊櫃, stacked): the carcass runs from the bottom of the item, no adjustable feet. Absent = on.
    - doorsOpen: true = the 3D model shows the doors swung open 90° (to see the shelves) and the drawers pulled all the
      way out (full-extension slides, a plain drawer box drawn behind each front). 2D, DXF and the cut list always use the
-     closed doors and drawers. A full-width single door opens on the left; in a bay with more, the left half opens left, the rest right.
+     closed doors and drawers. A full-width single door turns on its hg side; in a bay with more, the left half opens left, the rest right.
    - on / was: this cabinet sits on top of cabinet `on` (上下櫃磁吸, cabStack); `was` = { elev, kick } from before it was
      stacked, put back when it is dragged off.
    - A field that is absent is worked out from the size with CAB_SPEC (automatic); a number is the user's own value
@@ -4321,6 +4323,7 @@ function cleanCab(o) {
     const door = cabInt(s.door, 0, 4), ns = cabInt(s.ns, 0, 20), nd = cabInt(s.nd, 1, CAB_ND_MAX), dz = cabInt(s.dz, 200, 1500), nr = cabInt(s.nr, 1, 2);
     if (door != null) r.door = door;
     if (door === 1 && s.ds === 'R') r.ds = 'R';
+    if (s.hg === 'R' && r.t !== 'open' && r.t !== 'dresser') r.hg = 'R';
     if (ns != null) r.ns = ns;
     if (nd != null) r.nd = nd;
     if (dz != null && !v2) r.dz = dz;
@@ -4381,6 +4384,7 @@ function cabLayout(o) {
     q.doorAuto = t === 'open' || t === 'dresser' ? 0 : Math.max(1, Math.ceil(bw / S.doorMax - 1e-9));
     q.door = t === 'dresser' ? 0 : b.door != null ? b.door : q.doorAuto;
     q.half = q.door === 1 && q.doorAuto > 1 ? (b.ds === 'R' ? 'R' : 'L') : null; // one door in a wide bay: which half it covers
+    q.hinge = q.door === 1 && !q.half ? (b.hg === 'R' ? 'R' : 'L') : null; // full-width single door: hinge side
     if (t === 'dresser') { q.ndAuto = Math.max(1, Math.min(CAB_ND_MAX, Math.round(cH / CAB_DRESSER))); q.nd = b.nd != null ? b.nd : q.ndAuto; }
     if (v2) {
       const at = t === 'drawer' ? b.dr || 'out' : t === 'hang' ? b.dr : t === 'dresser' ? 'out' : null; // where the drawers are
@@ -4433,7 +4437,7 @@ function cabLayout(o) {
     });
     run.forEach((q, k) => {
       const e = edges[k], dz0 = q.out && !q.top ? K + q.dz : K, dz1 = q.out && q.top ? H - q.dz : H;
-      if (q.door) e.forEach(([a, z], m) => { const hinge = m < e.length / 2 ? 'L' : 'R'; if (!q.half || q.half === hinge) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: dz1, hinge }); });
+      if (q.door) e.forEach(([a, z], m) => { const hinge = q.hinge || (m < e.length / 2 ? 'L' : 'R'); if (!q.half || q.half === hinge) q.fronts.push({ kind: 'door', x0: a, x1: z, z0: dz0, z1: dz1, hinge }); });
       if (q.stack) {
         const st = q.stack, inn = q.dr === 'in'; // from the top drawer down
         let z1 = inn ? (q.top ? q.in[1] - S.gap : q.in[1] - st.tail) : q.top ? H : K + st.zone - st.tail;
@@ -11538,7 +11542,8 @@ function cabPanelHtml(o) {
     if (q.t !== 'open' && q.t !== 'dresser') h += num(L('Kapak sayısı', 'Doors'), 'door', q.i, q.door, b.door != null, q.t === 'drawer' ? 1 : 0, 4);
     if (v2 && q.doorW > S.doorMax + 0.5) h += warn(L(`Tek kapak ${mm(q.doorW)} mm: en fazla ${S.doorMax} mm olmalı`, `One door is ${mm(q.doorW)} mm wide: more than ${S.doorMax} mm`));
     else if (v2 && q.doorW && q.doorW < S.doorMin - 0.5) h += warn(L(`Tek kapak ${mm(q.doorW)} mm: en az ${S.doorMin} mm olmalı`, `One door is ${mm(q.doorW)} mm wide: less than ${S.doorMin} mm`));
-    if (q.half) h += `<label class="f" title="${L('Tek kapak gövdenin yarısını örter (iki kapaktaki tek kapak kadar geniş); öbür yarısı açık kalır', 'One door covers half of the bay (as wide as each door of a pair); the other half stays open')}"><span>${L('Kapak tarafı', 'Door side')}</span><select data-k="cab" data-p="ds" data-i="${q.i}">${[['L', L('Sol yarı', 'Left half')], ['R', L('Sağ yarı', 'Right half')]].map(([v, s]) => `<option value="${v}" ${v === q.half ? 'selected' : ''}>${s}</option>`).join('')}</select></label>`;
+    if (q.half) h += `<label class="f" title="${L('Tek kapak gövdenin yarısını örter (iki kapaktaki tek kapak kadar geniş); öbür yarısı açık kalır', 'One door covers half of the bay (as wide as each door of a pair); the other half stays open')}"><span>${L('Kapak tarafı', 'Door side')}</span><select data-k="cab" data-p="ds" data-i="${q.i}">${[['L', L('Sol yarı (menteşe solda)', 'Left half (hinges on the left)')], ['R', L('Sağ yarı (menteşe sağda)', 'Right half (hinges on the right)')]].map(([v, s]) => `<option value="${v}" ${v === q.half ? 'selected' : ''}>${s}</option>`).join('')}</select></label>`;
+    if (q.hinge) h += `<label class="f" title="${L('Kapağın döndüğü kenar; kapak öbür kenardan açılır. Yalnız 3B\'de kapak açıkken görünür.', 'The edge the door turns on; it opens from the other edge. Shown in 3D when the doors are open.')}"><span>${L('Menteşe', 'Hinges')}</span><select data-k="cab" data-p="hg" data-i="${q.i}">${[['L', L('Solda (sağdan açılır)', 'On the left (opens from the right)')], ['R', L('Sağda (soldan açılır)', 'On the right (opens from the left)')]].map(([v, s]) => `<option value="${v}" ${v === q.hinge ? 'selected' : ''}>${s}</option>`).join('')}</select></label>`;
     if (q.t === 'hang') h += `<label class="f" title="${L('2: ortada sabit bir raf, üstte ve altta eşit iki askılık; her askı borusu sabit rafın 5 cm altında', '2: a fixed shelf in the middle, two equal hanging zones; each rod is 5 cm under its fixed shelf')}"><span>${v2 && b.nr != null ? '🔒 ' : ''}${L('Askı borusu', 'Hanging rods')}${v2 && b.nr != null ? ' ' + auto('nr', q.i) : ''}</span><select data-k="cab" data-p="nr" data-i="${q.i}">${[1, 2].map(v => `<option value="${v}" ${v === q.nr ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`;
     if (v2 && q.t === 'hang') {
       if (q.clear < S.clear - 0.5) h += warn(L(`Askı bölmesinde yalnız ${Math.max(0, mm(q.clear))} mm boşluk var: ${S.clear} mm altında kısa giysi de sığmaz`, `Only ${Math.max(0, mm(q.clear))} mm clear in a hanging zone: under ${S.clear} mm even short clothes do not fit`));
@@ -12186,6 +12191,7 @@ function applyProp(t, final) {
       if (p === 't') { if (CAB_TYPES.includes(v)) { for (const f of Object.keys(b)) delete b[f]; b.t = v; } } // yeni tür: kendi otomatik değerleriyle başlar
       else if (p === 'nr') { if (+v === 2 || c.v === 2) b.nr = +v; else delete b.nr; } // askılık: 1 ya da 2 boru (固格)
       else if (p === 'ds') { if (v === 'R') b.ds = 'R'; else delete b.ds; } // tek kapak: sol / sağ yarı
+      else if (p === 'hg') { if (v === 'R') b.hg = 'R'; else delete b.hg; } // tek tam kapak: menteşe solda / sağda
       else if (p === 'dtop') { if (v) b.dtop = true; else delete b.dtop; delete b.dz; delete b.nd; delete b.dh; } // çekmeceler üstte / altta: bölüm yeniden otomatik
       else if (p === 'dr') { if (v) b.dr = v; else { delete b.dr; delete b.nd; delete b.dh; } } // 外抽 / 內抽 / 沒有抽屜
       else if (p === 'hd') { if (v === 'flat') b.hd = 'flat'; else delete b.hd; } // 平抽 / 斜取手

@@ -63,7 +63,7 @@ test('cleanCab keeps ds only as "R" with one door', () => {
 test('app wiring: Door side select only for a half door, apply, mirror swaps the side', () => {
   assert.match(appJs, /if \(q\.half\) h \+= [^\n]*data-p="ds"/);
   assert.match(appJs, /else if \(p === 'ds'\) \{ if \(v === 'R'\) b\.ds = 'R'; else delete b\.ds; \}/);
-  assert.match(appJs, /if \(m\.cab\) for \(const q of cabLayout\(m\)\.bays\) if \(q\.half\)/);
+  assert.match(appJs, /if \(m\.cab\) for \(const q of cabLayout\(m\)\.bays\) if \(q\.half \|\| q\.hinge\)/);
 });
 
 test('MCP: door 1 + ds on a wide bay', async () => {
