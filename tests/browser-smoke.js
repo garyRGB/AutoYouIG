@@ -4804,6 +4804,29 @@ check('quantities & shopping list with unit prices and CSV (#199)', async page =
   return `${r.sections} sections, ${r.furn} furniture items, price saved + undone, CSV with BOM`;
 });
 
+// CAB-HW: the hardware tab lists the totals and every cabinet number; a wall beside the doors adds angle limiters, the
+// panel can overrule it; the tab has its own CSV and is only there with system cabinets.
+check('system cabinet hardware: tab, cabinet numbers, wall side, CSV', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); P = newProject(); fi = 0; loadProject(P); refresh(); ui.qtyTab = 'hw'; qtyModal();
+    const none = !document.querySelector('#modal [data-qty-tab]') && !!document.querySelector('#qtyTotal'); closeModal();
+    const f = F(); f.walls.push({ id: uid(), a: { x: 0, y: 0 }, b: { x: 0, y: 400 }, t: 20 });
+    const put = (id, w, x) => { const o = mkFurn(Object.assign({}, BYID[id], { w }), x, 40); f.furn.push(o); return o; };
+    const a = put('sysWardD', 135, 77.5), b = put('sysLow', 180, 235); commit(); sel = [a.id]; renderProps();
+    const n = id => cabHwData(P, qtyFloors()).sum.filter(x => x.id === id).reduce((s, x) => s + x.n, 0), lim = [n('limiter')];
+    const pick = v => { const s = document.querySelector('#props [data-p="wall"][data-m="L"]'); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); };
+    pick('0'); lim.push(n('limiter')); undo(); lim.push(n('limiter'));
+    sel = [a.id]; renderProps(); document.querySelector('#props [data-act="cabhw"]').click();
+    const heads = [...document.querySelectorAll('#modal tr.qty-sec')].map(t => t.textContent), rows = cabListRows(QTY_TABS.hw.list()), csv = qtyCsvText(rows);
+    document.querySelector('#modal [data-qty-tab=""]').click(); const main = !!document.querySelector('#modal [data-qty-price="hw:hinge6"]');
+    closeModal(); ui.qtyTab = ''; sel = [];
+    return { none, lim, heads, main, cols: rows[0].length, even: rows.every(x => !x.length || x.length === 6 || x[0] === '⚠'), bom: csv.charCodeAt(0) === 0xfeff, hinges: [n('hinge6'), n('hinge3')] };
+  })()`);
+  const ok = r.none && r.lim.join() === '2,0,2' && r.heads.length === 3 && r.heads[1].startsWith('A ') && r.heads[2].startsWith('B, C (× 2)') && r.main && r.cols === 6 && r.even && r.bom && r.hinges.join() === '16,4';
+  if (!ok) throw new Error('cabinet hardware: ' + JSON.stringify(r));
+  return `A, B, C listed, ${r.hinges[0]} + ${r.hinges[1]} hinges, limiters follow the wall side`;
+});
+
 // #195 / #196: in-app ask / confirm dialogs (Enter submits, Esc aborts with no change, focus stays inside and
 // returns to the opener), modal dialog semantics with focus restore, context-menu keys, named icon buttons.
 check('accessible in-app dialogs, modal focus, menu keys and icon-button names (#195, #196)', async page => {
