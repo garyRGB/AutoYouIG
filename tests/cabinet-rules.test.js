@@ -69,7 +69,7 @@ test('inner drawers: only doors outside; fronts set back 85 with a 25 fixed boar
   assert.strictEqual(r1(q.clear), 1345);
   E.cabSync(o); assert.ok(E.validateParts(o).ok);
   const open = E.cabBoards(o, true), box = open.filter(b => b.kind === 'box'), od = open.filter(b => b.kind === 'drawer');
-  assert.strictEqual(box.length, 8); assert.ok(od.every((b, i) => b.y0 - dr[i].y0 === 400), 'pulled out 400');
+  assert.strictEqual(box.length, 8); assert.ok(od.every((b, i) => b.y0 - dr[i].y0 === 450), 'pulled out 450');
   assert.ok(box.every(b => b.x0 >= -407 && b.x1 <= 407) && open.filter(b => b.kind === 'door').every(b => b.x1 <= -432 || b.x0 >= 432), 'the boxes pass between the open doors');
   const top = E.cabLayout(cab(90, 40, 90, [{ t: 'drawer', dtop: true, dr: 'in' }])).bays[0];
   assert.ok(fr(top, 'door').every(f => f[1] === 800) && top.fronts.find(f => f.in).z1 === 879, 'also for drawers on top of a low cabinet');

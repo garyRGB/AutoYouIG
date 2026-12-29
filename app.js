@@ -4320,7 +4320,7 @@ const cabSpec = c => c && c.v === 2 ? CAB_SPEC2 : CAB_SPEC;
 const CAB_TYPES = ['hang', 'shelf', 'drawer', 'open', 'dresser', 'seg'], CAB_SEG_KINDS = ['door', 'drawer', 'open'], CAB_SEGS_MAX = 8;
 const CAB_DRESSER = 300; // 斗櫃: one drawer every ≈ 300 mm of carcass height (Gary, 2026-12-14: 高 ÷ 30 cm)
 const CAB_ND_MAX = 12;
-const CAB_BOX = { side: 15, bottom: 8, slide: 13, back: 40 }; // open drawers (3D only): box board, bottom, slide gap each side, room left at the back
+const CAB_BOX = { side: 15, bottom: 8, slide: 13, back: 10 }; // open drawers (3D only): box board, bottom, slide gap each side, least room left at the back: the depth (= slide length) goes down to the next 50 (Gary, 2026-12-29: 600 deep = 500 slides)
 const CAB_BAYS_MAX = 12, CAB_GRID_MAX = 24; // v 2: 12 bodies, each with one or two bays
 const cabMaxBays = c => c && c.v === 2 ? CAB_GRID_MAX : CAB_BAYS_MAX;
 const cabInt = (v, a, b) => partFin(v) ? Math.max(a, Math.min(b, Math.round(+v))) : null;

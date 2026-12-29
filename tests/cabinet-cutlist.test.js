@@ -42,6 +42,12 @@ test('every drawer has a box: two sides, two ends and a bottom behind the front'
   }
 });
 
+test('a drawer box is as deep as its slides: at least 10 left at the back, then down to the next 50', () => {
+  const d = (D, dr) => { const o = card('sysWardD', 90, D, 250); o.cab.bays[0].dr = dr; return E.cabCut(o).find(r => r.kind === 'boxSide').L; };
+  assert.deepStrictEqual([60, 50, 40, 36].map(D => d(D, 'out')), [500, 400, 300, 300]);
+  assert.strictEqual(d(60, 'in'), 450);
+});
+
 test('edge banding: four edges; back rails not on the ends, fixed shelves not left / right, backs none', () => {
   const R = E.cabCut(card('sysWardD', 135, 60, 250)), e = kind => [...new Set(R.filter(r => r.kind === kind).map(r => `${r.el}${r.ew}`))].join();
   for (const k of ['side', 'mid', 'top', 'bottom', 'shelf', 'filler', 'door', 'drawer', 'kick', 'boxSide', 'boxEnd']) assert.strictEqual(e(k), '22', k);
