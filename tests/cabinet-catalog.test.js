@@ -1,5 +1,5 @@
-/* System cabinets, round 3 (Gary, 2026-12-15): a 「系統櫃」 catalogue category with seven parametric cards (wardrobe with
-   two hanging rods and two fixed shelves, wall cabinet at 145 cm with no kick board, open shelving, low cabinet with doors,
+/* System cabinets, round 3 (Gary, 2026-12-15): a 「系統櫃」 catalogue category with nine parametric cards (wardrobe with
+   two hanging rods and two fixed shelves, since 2026-12-29 also with outer or inner drawers, wall cabinet at 145 cm with no kick board, open shelving, low cabinet with doors,
    low cabinet with a full-width drawer on top, TV unit with one drawer, dresser with three drawers), and drawers that
    pull all the way out in 3D when the cabinet is opened (2D / DXF / cut list stay closed). */
 'use strict';
@@ -14,19 +14,19 @@ const catCab = src => lineOf(src, /^const CAT_CAB = .*$/m);
 const cabDef = src => lineOf(src, /^const cabDefault = .*$/m);
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, 'CAB-PARAM') + '\n' + catCab(appJs) + '\n' + cabDef(appJs)
-  + '\nreturn { CAB_SPEC, CAB_BOX, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, validateParts, CAT_CAB, cabDefault };')();
-const S = E.CAB_SPEC;
+  + '\nreturn { CAB_SPEC2, CAB_BOX, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, validateParts, CAT_CAB, cabDefault };')();
+const S = E.CAB_SPEC2;
 const arr = (src, name) => { const m = src.match(new RegExp('^const ' + name + ' = (\\[.*\\]);', 'm')); assert.ok(m, name); return JSON.parse(m[1].replace(/'/g, '"')); };
 const appCards = () => [...appJs.matchAll(/^  \['(\w+)', (\d+), '[^']*', (\d+), (\d+), (\d+), '[^']*', '\w+', '#\w+', '([^']*)'\],/gm)].map(m => ({ id: m[1], cat: +m[2], w: +m[3], d: +m[4], h: +m[5], en: m[6] }));
 const serverCards = () => [...serverJs.matchAll(/^  \{ id: '(\w+)', cat: (\d+), name: '[^']*', en: '([^']*)', w: (\d+), d: (\d+), h: (\d+),/gm)].map(m => ({ id: m[1], cat: +m[2], w: +m[4], d: +m[5], h: +m[6], en: m[3] }));
-const SYS = { sysWard: [90, 60, 240], sysWall: [80, 35, 70], sysOpen: [100, 35, 200], sysLow: [90, 40, 90], sysLowD: [90, 40, 90], sysTV: [90, 40, 50], sysDresser: [90, 50, 90] };
+const SYS = { sysWard: [90, 60, 240], sysWardO: [90, 60, 240], sysWardI: [90, 60, 240], sysWall: [80, 35, 70], sysOpen: [100, 35, 200], sysLow: [90, 40, 90], sysLowD: [90, 40, 90], sysTV: [90, 40, 50], sysDresser: [90, 50, 90] };
 const card = id => { const [w, d, h] = SYS[id]; return { w, d, h, color: '#b08968', cab: E.cabDefault(id) }; };
 
-test('catalogue: a 系統櫃 category at the end holds the seven parametric cards, and only those', () => {
+test('catalogue: a 系統櫃 category at the end holds the nine parametric cards, and only those', () => {
   const tr = arr(appJs, 'CATS'), en = arr(appJs, 'CATS_EN'), sv = arr(serverJs, 'CATS');
   assert.strictEqual(tr.length, 8); assert.strictEqual(en[7], 'System cabinets'); assert.deepStrictEqual(sv, en, 'server categories = app categories');
   const cards = appCards(), sys = cards.filter(c => c.cat === 7);
-  assert.deepStrictEqual(sys.map(c => c.id), Object.keys(SYS), 'the seven cards, wardrobe first');
+  assert.deepStrictEqual(sys.map(c => c.id), Object.keys(SYS), 'the nine cards, wardrobes first');
   for (const c of sys) assert.deepStrictEqual([c.w, c.d, c.h], SYS[c.id], c.id + ' default size');
   assert.strictEqual(cards.filter(c => c.id === 'sysWard').length, 1, 'the wardrobe is not also left in Bedroom');
   for (const id of ['wardrobe', 'dresser', 'tv', 'cabU', 'shelf']) assert.ok(cards.find(c => c.id === id && c.cat !== 7), 'the old ' + id + ' stays where it was');
@@ -63,12 +63,12 @@ test('the other cards: wall cabinet, open shelving, two low cabinets, TV unit, d
   const lo = card('sysLowD'); Y = E.cabLayout(lo); const q = Y.bays[0];
   const dr = q.fronts.filter(f => f.kind === 'drawer'), dd = q.fronts.filter(f => f.kind === 'door');
   assert.strictEqual(dr.length, 1, 'one drawer'); assert.strictEqual(dd.length, 2, 'two doors');
-  assert.ok(Math.abs(dr[0].z1 - dr[0].z0 - 250) < 1e-6, 'drawer front 25 cm high'); assert.strictEqual(dr[0].z1, 900, 'drawer at the top');
+  assert.ok(Math.abs(dr[0].z1 - dr[0].z0 - 300) < 1e-6, 'drawer front 30 cm high'); assert.strictEqual(dr[0].z1, 900, 'drawer at the top');
   assert.strictEqual(dr[0].x0, dd[0].x0); assert.strictEqual(dr[0].x1, dd[1].x1, 'drawer is the full width of the doors');
-  assert.ok(dd.every(f => f.z0 === Y.K && Math.abs(dr[0].z0 - f.z1 - S.gap) < 1e-6), 'doors below, 3 mm under the drawer');
+  assert.ok(dd.every(f => f.z0 === Y.K && Math.abs(dr[0].z0 - f.z1 - S.finger) < 1e-6), 'doors below, the 2 cm finger gap under the drawer');
   const div = E.cabBoards(lo).find(b => b.kind === 'divider');
   assert.ok(div && div.z0 === dd[0].z1 && q.shelves.every(z => z + S.shelf < div.z0), 'fixed board under the drawer, shelves below it');
-  assert.strictEqual(q.ns, 1);
+  assert.strictEqual(q.ns, 0, '46 cm left under the drawer: no shelf');
   Y = E.cabLayout(card('sysTV'));
   assert.deepStrictEqual(Y.bays[0].fronts.map(f => f.kind), ['drawer'], 'TV unit: one drawer, no doors');
   Y = E.cabLayout(card('sysDresser'));
@@ -78,8 +78,8 @@ test('the other cards: wall cabinet, open shelving, two low cabinets, TV unit, d
 test('cleanCab: nr only for hanging bays (1 or 2), dtop only for drawer bays; junk is dropped', () => {
   const c = E.cleanCab({ cab: { bays: [{ t: 'hang', nr: 2 }, { t: 'shelf', nr: 2, dtop: true }, { t: 'drawer', dtop: true }, { t: 'hang', nr: 'x' }, { t: 'hang', nr: 1 }, { t: 'hang', nr: 7 }, { t: 'drawer', dtop: 'yes' }] } }).cab;
   assert.deepStrictEqual(c.bays, [{ t: 'hang', nr: 2 }, { t: 'shelf' }, { t: 'drawer', dtop: true }, { t: 'hang' }, { t: 'hang' }, { t: 'hang', nr: 2 }, { t: 'drawer' }], 'nr 7 is held to 2');
-  const o = { w: 90, d: 60, h: 240, cab: E.cabNew() };
-  assert.strictEqual(E.cabLayout(o).bays[0].nr, 1, 'a plain hanging bay keeps one rod');
+  const o = { w: 90, d: 60, h: 240, cab: { v: 1, bays: [] } };
+  assert.strictEqual(E.cabLayout(o).bays[0].nr, 1, 'a plain hanging bay of a saved cabinet keeps one rod');
   assert.strictEqual(E.cabBoards(o).filter(b => b.kind === 'rod').length, 1);
 });
 
@@ -99,7 +99,7 @@ test('open: drawers pull all the way out with a box behind each front; closed bo
     const v = E.validateParts(Object.assign({}, o, { parts: E.cabParts(o, true).parts }));
     assert.ok(v.errors.every(m => /(door|drawer|box) .*sticks out/.test(m)), id + ': open parts only reach past the front: ' + v.errors.join('; '));
   }
-  const w = card('sysWard'); w.w = 180; w.cab.bays.push({ t: 'drawer' }); E.cabSync(w);
+  const w = card('sysWard'); w.w = 180; w.cab.n = 2; w.cab.bays.push({ t: 'drawer' }); E.cabSync(w);
   assert.ok(E.cabBoards(w, true).some(b => b.kind === 'box') && E.cabBoards(w, true).filter(b => b.kind === 'door').every(b => b.x1 - b.x0 === S.t), 'doors and drawers open together');
 });
 

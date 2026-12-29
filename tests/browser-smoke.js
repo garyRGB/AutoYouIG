@@ -5022,6 +5022,25 @@ check('system cabinet: one door in a 90 cm bay is half wide, left or right from 
   return r.left + ' / ' + r.right;
 });
 
+check('system cabinet: inner drawers wardrobe, one drawer height typed and back to automatic, outer drawers, old cabinet to the new rules', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const add = (id, x, v) => { const o = mkFurn(BYID[id], x, 200, 0); if (v) o.cab.v = v; F().furn.push(o); commit(); sel = [o.id]; refresh(); return () => F().furn.find(f => f.id === o.id); };
+    const q = (s, m) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"]' + (m == null ? '' : '[data-m="' + m + '"]'));
+    const set = (s, v, m) => { const el = q(s, m); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const n = (it, k) => it().parts.filter(p => p.name.split(' ')[0] === k), hs = it => n(it, 'drawer').map(p => p.h).join(' ');
+    const w = add('sysWardI', 200), out = { inn: hs(w) + ' ' + n(w, 'filler').length + ' ' + n(w, 'door')[0].h };
+    set('dh', '180', 0); out.typed = hs(w);
+    document.querySelector('#props [data-act="cabauto"][data-f="dh"][data-m="0"]').click(); out.auto = hs(w);
+    set('dr', 'out'); out.out = n(w, 'filler').length + ' ' + n(w, 'door')[0].h; set('dr', ''); out.none = n(w, 'drawer').length + ' ' + n(w, 'rod').length;
+    const l = add('sysLow', 500, 1); out.old = n(l, 'rail').length; document.querySelector('#props [data-act="cabv2"]').click(); out.now = n(l, 'rail').length + ' ' + l().cab.v + ' ' + !!document.querySelector('#props [data-act="cabv2"]');
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { inn: '30 30 2 230', typed: '18 30', auto: '30 30', out: '0 167.7', none: '0 2', old: 0, now: '1 2 false' };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
+  return r.inn + ' / ' + r.typed;
+});
+
 check('library fold: handle hides it, the stage widens around the same centre, remembered after a reload, Furniture tool unfolds', async page => {
   const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width); return { fold: document.body.classList.contains('lib-fold'), lib: w('#lib'), tools: w('#tools'), stage: w('#stage'), cx: Math.round(c.x), exp: document.querySelector('#libFold').getAttribute('aria-expanded') }; })()`;
   await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); fit(); })()`);

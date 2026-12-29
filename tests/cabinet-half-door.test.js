@@ -1,6 +1,6 @@
 /* System cabinets: one door set by hand in a bay wide enough for two covers half of the bay (Gary, 2026-12-24): as wide
    as each door of a pair, on the left or the right half, hinged on the outer side; the other half stays open.
-   A bay whose automatic layout is one door (≤ 500 mm) keeps its full-width door. */
+   A bay whose automatic layout is one door (≤ 500 mm; v 2 cabinets ≤ 450) keeps its full-width door. */
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
