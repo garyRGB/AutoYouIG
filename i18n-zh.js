@@ -36,6 +36,8 @@ globalThis.I18N_ZH = {
   "Library": "資料庫",
   "Show the library": "展開型錄",
   "Hide the library": "收起型錄",
+  "Show the side panel": "展開右側面板",
+  "Hide the side panel": "收起右側面板",
   "Project settings": "專案設定",
   "{0} {1} objects": "{0} {1} 個物件",
   "{0} objects changed": "已變更 {0} 個物件",

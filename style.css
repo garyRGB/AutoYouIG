@@ -472,9 +472,10 @@ main {
   flex-shrink: 0;
 }
 
-/* 型錄收折: handle on the library's right edge (it lives in #stage, so it follows the edge); folded = the stage takes the
-   library's width, the tool rail stays. Narrow screens and touch tablets use the 📚 drawer instead (below) */
-#libFold {
+/* 型錄 / 右側面板收折: a handle on the library's right edge and one on the side panel's left edge (both live in #stage, so
+   they follow the edges); folded = the stage takes that width, the tool rail stays. Where the library or the panel is a
+   drawer (📚 / ℹ️, below) its handle is hidden */
+#libFold, #propsFold {
   position: absolute;
   left: 0;
   top: 50%;
@@ -493,9 +494,21 @@ main {
   line-height: 1;
   box-shadow: 4px 0 12px rgba(0, 0, 0, 0.22);
 }
-#libFold:hover { color: var(--accent); background: var(--panel2); }
+#propsFold {
+  left: auto;
+  right: 0;
+  border-left: 1px solid var(--line-strong);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  box-shadow: -4px 0 12px rgba(0, 0, 0, 0.22);
+}
+#libFold:hover, #propsFold:hover { color: var(--accent); background: var(--panel2); }
+body.props-fold #propsFold.on { color: var(--accent); border-color: var(--accent); } /* folded with something selected: its settings are in there */
 @media (min-width: 1001px) {
   body.lib-fold #lib { display: none; }
+}
+@media (min-width: 701px) {
+  body.props-fold #props { display: none; }
 }
 
 #lib .top {
@@ -1654,7 +1667,7 @@ body.touch-ui .ctxmenu kbd { display: none; }
 .flbadge { margin: 0 0 8px; }
 
 @media (max-width: 700px) {
-  #props { display: none; }
+  #props, #propsFold { display: none; }
   /* dar ekran: özellik paneli bir çekmece olarak açılır (#82) */
   #bInspect { display: block; position: absolute; top: 12px; right: 12px; z-index: 6; min-width: 34px; height: 34px; }
   #bInspect.on { border-color: var(--accent); }

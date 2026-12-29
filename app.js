@@ -9592,6 +9592,7 @@ function setTool(t) {
   if (t === 'door') { placing = { type: 'op', def: OPDEF.door, rot: 0 }; tool = 'place'; }
   else if (t === 'window') { placing = { type: 'op', def: OPDEF.window, rot: 0 }; tool = 'place'; }
   else if (t === 'furn') { ui.cat = ui.cat === 0 ? 1 : ui.cat; buildLib(); tool = 'select'; ui.btn = 'select'; if (libFoldable()) setLibFold(false); if (libHidden()) toggleDrawer('lib', true); else $('#search').focus(); toast(L('Kütüphaneden bir mobilya seç', 'Pick a furniture item from the library')); }
+  else if (t === 'terrain') { tool = t; setPropsFold(false); } // nokta kotu panelde yazılır
   else if (t === 'railing') tool = 'wall'; // korkuluk aracı = duvar aracı (aynı yakalama / uzunluk yazma), yeni parçalar korkuluk olur
   else tool = t;
   // sol çubuktaki araçlar 3B'de de çalışır: tıklar zemin / yüzey ışınıyla plan noktasına çevrilip 2B araç koduna iletilir (fp3D*);
@@ -11471,9 +11472,10 @@ function cabPanelHtml(o) {
   return h;
 }
 function renderProps() {
-  const el = $('#props'), os = selObjs(), bi = $('#bInspect');
+  const el = $('#props'), os = selObjs(), bi = $('#bInspect'), pf = $('#propsFold');
   syncTouchBar();
   if (bi) bi.classList.toggle('on', os.length > 0); // dar ekran: seçim varken düğme vurgulanır (#82)
+  if (pf) pf.classList.toggle('on', os.length > 0); // panel katlıyken aynısı › ‹ düğmesinde
   if (tool === 'terrain') { el.innerHTML = terrainPanelHtml(); return; } // arazi düzenleme (#149)
   if (!os.length) { // kopyalanmış nesne varsa (başka sekmeden de) seçim olmadan yapıştırılabilsin: klavyesiz cihazlar
     const pc = ui.clip && ui.clip.length ? `<div class="row clipRow"><button class="btn sm primary" data-act="paste" title="Ctrl+V">📥 ${L('Yapıştır', 'Paste')} <span class="muted">(${ui.clip.length} ${L('nesne', ui.clip.length > 1 ? 'objects' : 'object')})</span></button></div>` : '';
@@ -13737,15 +13739,31 @@ function libFoldUI() {
 }
 function setLibFold(on) {
   if (libFolded() === !!on) return;
+  foldSide('lib-fold', 'fp_libfold', on); libFoldUI();
+}
+function foldSide(cls, key, on) {
   const st = $('#stage'), w0 = st.clientWidth;
-  document.body.classList.toggle('lib-fold', !!on);
-  localStorage.setItem('fp_libfold', on ? '1' : '0');
+  document.body.classList.toggle(cls, !!on);
+  localStorage.setItem(key, on ? '1' : '0');
   const dx = (st.clientWidth - w0) / 2; view.x += dx; // plan görünen alanın ortasında kalır; ResizeObserver yeniden çizer (2B ve 3B)
   if (ui.viewElev) { archState().mainView.x += dx; archApplyView(); }
-  libFoldUI();
 }
 $('#libFold').onclick = () => setLibFold(!libFolded());
 document.body.classList.toggle('lib-fold', localStorage.getItem('fp_libfold') === '1');
+/* 右側面板收折: aynı katlama sağdaki özellik / proje panelinde (localStorage['fp_propsfold']). Seçim paneli açmaz (yoksa her
+   tıkta geri gelirdi), yalnızca düğmeyi vurgular (renderProps); panele yazmadan ilerlemeyen işler (arazi noktaları, 🗂 Katmanlar) açar. */
+const propsFolded = () => document.body.classList.contains('props-fold');
+function propsFoldUI() {
+  const b = $('#propsFold'), f = propsFolded(); if (!b) return;
+  b.textContent = f ? '‹' : '›'; b.title = f ? L('Yan paneli aç', 'Show the side panel') : L('Yan paneli daralt', 'Hide the side panel');
+  b.setAttribute('aria-label', b.title); b.setAttribute('aria-expanded', String(!f));
+}
+function setPropsFold(on) {
+  if (propsFolded() === !!on) return;
+  foldSide('props-fold', 'fp_propsfold', on); propsFoldUI();
+}
+$('#propsFold').onclick = () => setPropsFold(!propsFolded());
+document.body.classList.toggle('props-fold', localStorage.getItem('fp_propsfold') === '1');
 /* Dar ekran / dokunmatik tablet çekmeceleri: kütüphane (soldan) ve özellikler (sağdan). Aynı anda biri açık;
    arkadaki karartmaya dokunmak kapatır. */
 function toggleDrawer(name, on) {
@@ -13889,7 +13907,7 @@ function cmdList() {
     act('elevmain', '📐', 'Ana tuvalde görünüş / kesit', 'Elevation / section on main canvas', '', () => showElev(!ui.viewElev), true, 'facade cephe elevation section görünüş kesit'),
     act('furnLabel', '🔤', 'Mobilya yazılarını göster / gizle', 'Show / hide furniture labels', '', () => { layersVis.furnLabel = !layersVis.furnLabel; refresh(); }, false, 'etiket label text yazı tefriş'),
     act('furnIcon', '🙂', 'Mobilya simgelerini (emoji) göster / gizle', 'Show / hide furniture icons (emoji)', '', () => { layersVis.furnIcon = !layersVis.furnIcon; refresh(); }, false, 'emoji icon simge ikon tefriş'),
-    act('layers', '🗂', 'Katmanlar', 'Layers', '', () => { sel = []; refresh(); const h = [...document.querySelectorAll('#props h4')].find(x => /Çizim katmanları|Drawing layers/.test(x.textContent)); if (h) h.scrollIntoView({ block: 'start' }); }, false, 'layer'),
+    act('layers', '🗂', 'Katmanlar', 'Layers', '', () => { sel = []; setPropsFold(false); refresh(); const h = [...document.querySelectorAll('#props h4')].find(x => /Çizim katmanları|Drawing layers/.test(x.textContent)); if (h) h.scrollIntoView({ block: 'start' }); }, false, 'layer'),
     act('addlayer', '🗂', 'Katman ekle', 'Add layer', '', () => layerAct('lyradd'), false, 'new layer yeni'),
     act('studio', '🎨', 'Render stüdyosu', 'Render studio', '', () => openRenderStudio(), true, '3d image'),
     act('floors3d', '☰', '3B: katları ayrı ayrı göster / gizle', '3D: show / hide individual floors', '', () => { if (!ui.view3d) show3D(true); if (ui.view3d) v3dListToggle(true); }, true, 'kat floor storey gizle hide roof çatı'),
@@ -24837,7 +24855,7 @@ function applyLangUI() {
   $('#bAi').title = L('AI ile düzenle (ajanınız planı canlı düzenler)', 'Edit with AI (your agent edits the plan live)');
   $('#search').placeholder = L('🔍 Mobilya ara...', '🔍 Search furniture...');
   $('#zFit').title = L('Sığdır (0)', 'Fit to view (0)');
-  libFoldUI();
+  libFoldUI(); propsFoldUI();
   if ($('#bInspect')) $('#bInspect').title = L('Özellikler paneli', 'Properties panel');
   $('#lblSnap').textContent = L('Yakala (G)', 'Snap (G)');
   $('#lblDims').textContent = L('Duvar ölçüleri', 'Wall dimensions');

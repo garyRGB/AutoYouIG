@@ -197,7 +197,7 @@ When `live=false` (export, thumbnails) builders omit `data-id` and hit shapes.
 
 Do not rename without updating `app.js`:
 
-`sUnits, lblUnits, pname, ptabs, bNew, bProjects, bSync, bSave, bOpen, bDl, dlMenu, dlHImg, dlHFile, bJson, bDxf, bIfc, bRevit, bQty, bUndo, bRedo, bPng, bSvg, bPrint, b2d, bCad, b3d, b3dFit, b3dTop, b3dEye, b3dShot, b3dLive, b3dFloors, bInspect, bTheme, bAi, bHelp, fileOpen, fileBg, tools, lib, libFold, search, cats, items, cv, defs, world, gBg…gPv, v3d, hud, zIn, zOut, zFit, toast, props, floors, cSnap, cAngle, lblAngle, cDims, cOutline, lblOutline, sLayer, lblLayer, b3dN, b3dE, b3dS, b3dW, b3dStudio, sGridType, sGrid, lblGridCustom, iGridCustom, coords, gridlbl, zoomlbl, onlineWrap, onlineCnt, modalbg, modal`.
+`sUnits, lblUnits, pname, ptabs, bNew, bProjects, bSync, bSave, bOpen, bDl, dlMenu, dlHImg, dlHFile, bJson, bDxf, bIfc, bRevit, bQty, bUndo, bRedo, bPng, bSvg, bPrint, b2d, bCad, b3d, b3dFit, b3dTop, b3dEye, b3dShot, b3dLive, b3dFloors, bInspect, bTheme, bAi, bHelp, fileOpen, fileBg, tools, lib, libFold, propsFold, search, cats, items, cv, defs, world, gBg…gPv, v3d, hud, zIn, zOut, zFit, toast, props, floors, cSnap, cAngle, lblAngle, cDims, cOutline, lblOutline, sLayer, lblLayer, b3dN, b3dE, b3dS, b3dW, b3dStudio, sGridType, sGrid, lblGridCustom, iGridCustom, coords, gridlbl, zoomlbl, onlineWrap, onlineCnt, modalbg, modal`.
 
 Properties-panel inputs carry `data-k` (kind: `wall|op|furn|room|dim|text|proj|bg|layer`) and `data-p` (property). `applyProp()` handles `input` (live, no history) and `change` (commit).
 
@@ -526,6 +526,9 @@ Wall bodies end **butt** (flat) at their endpoints in 2D and 3D. `wallJoints(f)`
 
 ### Foldable library
 - `#libFold` (‹ / ›, in `#stage` at its left edge, so it sits on the library's right edge) toggles `body.lib-fold`: `#lib` is hidden, the stage takes its 256 px, the tool rail stays. `setLibFold(on)` stores `localStorage['fp_libfold']` (`1` / `0`, read before the first render) and moves `view.x` (and the elevation view) by half the width change, so what was in the middle stays in the middle and the 3D camera hand-off (`keepCam3D`) sees no pan; `#stage`'s ResizeObserver redraws 2D / 3D. The **Furniture** tool unfolds it. Where the library is a 📚 drawer (≤ 1000 px, touch ≤ 1280 px) the handle is hidden and the folded state has no effect (`libFoldable()`). Guard: smoke check "library fold …".
+
+### Foldable side panel
+- `#propsFold` (› / ‹, in `#stage` at its right edge) does the same for `#props`: `setPropsFold(on)` toggles `body.props-fold` and stores `localStorage['fp_propsfold']`; the shared part (class, storage, keeping the view centred) is `foldSide(cls, key, on)`. Selecting something does **not** unfold it (every click would bring it back): `renderProps()` lights the handle (`.on`) instead. Only the **Terrain** tool and the 🗂 Layers command unfold it, because they are used in the panel. ≤ 700 px the panel is the ℹ️ drawer: handle hidden, folded state without effect. Guard: smoke check "side panel fold …".
 
 ### Mirror & scale (issue #28)
 - `mirrorObjs(os, o, u)` reflects a selection about the line through `o` with unit direction `u` (`reflectPoint`). Walls keep `a`/`b` order, so openings keep `d` and only `side` is negated; hinged-wall `angles` become `2·axis − a`; dims negate `off`; `PTS_KINDS` polygons are reflected **and reversed** (winding kept); furniture gets `rot = 2·axis − rot + 180` so its back (−Y) still faces the same wall (`poly` shapes mirror local x); text stays readable. Ops are only moved through their walls.
