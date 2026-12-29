@@ -5041,6 +5041,27 @@ check('library fold: handle hides it, the stage widens around the same centre, r
   } finally { await page.evaluate(`(setLibFold(false), localStorage.removeItem('fp_libfold'), 1)`); }
 });
 
+check('side panel fold: handle hides it, the stage widens around the same centre, a selection only lights the handle, remembered after a reload, Terrain unfolds', async page => {
+  const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width), b = document.querySelector('#propsFold'); return { fold: document.body.classList.contains('props-fold'), props: w('#props'), lib: w('#lib'), stage: w('#stage'), cx: Math.round(c.x), exp: b.getAttribute('aria-expanded'), on: b.classList.contains('on'), txt: b.textContent }; })()`;
+  await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); sel = []; refresh(); fit(); })()`);
+  const a = await page.evaluate(state);
+  const b = await page.evaluate(`(document.querySelector('#propsFold').click(), ${state})`);
+  try {
+    if (a.fold || a.exp !== 'true' || a.txt !== '›' || !a.props || !b.fold || b.exp !== 'false' || b.txt !== '‹' || b.props !== 0 || b.lib !== a.lib || b.stage !== a.stage + a.props || Math.abs(b.cx - a.cx) > 1) throw new Error('fold: ' + JSON.stringify([a, b]));
+    const s = await page.evaluate(`(sel = [F().walls[0].id], refresh(), ${state})`);
+    if (!s.fold || !s.on || b.on) throw new Error('selection: ' + JSON.stringify([b, s]));
+    await sleep(500); // autosave
+    await page.send('Page.reload', {});
+    let up = false;
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    const c = up && await page.evaluate(state);
+    if (!c || !c.fold || c.props !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
+    const d = await page.evaluate(`(closeModal(), setTool('terrain'), ${state})`);
+    if (d.fold || d.props !== a.props) throw new Error('Terrain did not unfold it: ' + JSON.stringify(d));
+    return 'stage ' + a.stage + ' → ' + b.stage + ' px';
+  } finally { await page.evaluate(`(setTool('select'), setPropsFold(false), localStorage.removeItem('fp_propsfold'), 1)`); }
+});
+
 check('imperial units: labels, panel fields, typed lengths, grid steps, scale bar (#194)', async page => {
   const r = await page.evaluate(`(async () => {
     closeModal(); loadProject(newProject()); addRectWalls(0, 0, 400, 300); commit(); autoRoomAt({ x: 200, y: 150 }, true); commit(); refresh();
