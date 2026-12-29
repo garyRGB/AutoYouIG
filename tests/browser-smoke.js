@@ -5052,9 +5052,10 @@ check('library fold: handle hides it, the stage widens around the same centre, r
   try {
     if (a.fold || a.exp !== 'true' || !b.fold || b.exp !== 'false' || b.lib !== 0 || b.tools !== a.tools || b.stage !== a.stage + a.lib || Math.abs(b.cx - a.cx) > 1) throw new Error('fold: ' + JSON.stringify([a, b]));
     await sleep(500); // autosave
+    await page.evaluate(`(window.__beforeReload = 1)`); // the old page still answers for a moment: wait for the new one
     await page.send('Page.reload', {});
     let up = false;
-    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`!window.__beforeReload && typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
     const c = up && await page.evaluate(state);
     if (!c || !c.fold || c.lib !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
     const d = await page.evaluate(`(closeModal(), setTool('furn'), ${state})`);
@@ -5073,9 +5074,10 @@ check('side panel fold: handle hides it, the stage widens around the same centre
     const s = await page.evaluate(`(sel = [F().walls[0].id], refresh(), ${state})`);
     if (!s.fold || !s.on || b.on) throw new Error('selection: ' + JSON.stringify([b, s]));
     await sleep(500); // autosave
+    await page.evaluate(`(window.__beforeReload = 1)`); // the old page still answers for a moment: wait for the new one
     await page.send('Page.reload', {});
     let up = false;
-    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
+    for (let i = 0; i < 80 && !up; i++) { await sleep(250); try { up = await page.evaluate(`!window.__beforeReload && typeof P !== 'undefined' && !!P && F().walls.length > 0`); } catch (e) { } }
     const c = up && await page.evaluate(state);
     if (!c || !c.fold || c.props !== 0) throw new Error('not remembered after a reload: ' + JSON.stringify(c));
     const d = await page.evaluate(`(closeModal(), setTool('terrain'), ${state})`);
