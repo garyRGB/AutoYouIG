@@ -4827,6 +4827,29 @@ check('system cabinet hardware: tab, cabinet numbers, wall side, CSV', async pag
   return `A, B, C listed, ${r.hinges[0]} + ${r.hinges[1]} hinges, limiters follow the wall side`;
 });
 
+// CAB-CUT: the boards tab lists every board per cabinet number, the kick boards apart; its pieces and 才 add up to the overview.
+check('system cabinet boards: tab, one line per board, kick boards shared, CSV', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); P = newProject(); fi = 0; loadProject(P);
+    const f = F(), put = (id, w, x) => { const o = mkFurn(Object.assign({}, BYID[id], { w }), x, 40); f.furn.push(o); return o; };
+    const a = put('sysWardD', 90, 100), b = put('sysLow', 180, 300), c = put('sysWard', 360, 700); commit(); sel = [a.id]; renderProps();
+    document.querySelector('#props [data-act="cabcut"]').click();
+    const T = QTY_TABS.cut.list(), all = [a, b, c].flatMap(cabCut), sum = (L, g) => L.reduce((s, x) => s + g(x), 0), lines = T.groups.flatMap(g => g.lines);
+    const heads = [...document.querySelectorAll('#modal tr.qty-sec')].map(t => t.textContent), cells = new Set([...document.querySelectorAll('#modal table.qty tr:not(.qty-sec)')].map(t => t.children.length));
+    const rows = cabListRows(T), warn = document.querySelectorAll('#modal .cabw').length, main = qtyData().sections.find(s => s.id === 'cab').lines;
+    const out = { heads, cells: [...cells], warn, cols: rows[0].length, even: rows.every(x => !x.length || x.length === 7 || x[0] === '⚠'),
+      pcs: [sum(all, x => x.n), sum(lines, x => x.qty), sum(T.total, x => x.qty)], cai: main.map(l => l.qty).join() === T.total.map(l => l.more[0]).join(),
+      near: Math.abs(sum(lines, x => x.more[0]) - sum(T.total, x => x.more[0])) < 0.05 * lines.length + 0.3,
+      rails: T.groups[0].lines.filter(l => l.name === cabCutName('rail')).map(l => l.qty + ' ' + l.spec).join() };
+    document.querySelector('#modal [data-qty-tab="hw"]').click(); out.hw = document.querySelector('#modal table.qty tr').children.length;
+    closeModal(); ui.qtyTab = ''; sel = []; return out;
+  })()`);
+  const ok = r.heads.length === 7 && r.heads[1].startsWith('A ') && r.heads[2].startsWith('B, C (× 2)') && r.heads[6] === 'Shared · Kick board' && r.cells.join() === '6' && r.warn === 1 && r.cols === 7 && r.even
+    && r.pcs[0] === r.pcs[1] && r.pcs[0] === r.pcs[2] && r.cai && r.near && r.rails === '3 864 × 80 × 18 mm' && r.hw === 5;
+  if (!ok) throw new Error('cabinet boards: ' + JSON.stringify(r));
+  return `${r.pcs[0]} boards of A … F, kick boards apart, totals as in the overview`;
+});
+
 // #195 / #196: in-app ask / confirm dialogs (Enter submits, Esc aborts with no change, focus stays inside and
 // returns to the opener), modal dialog semantics with focus restore, context-menu keys, named icon buttons.
 check('accessible in-app dialogs, modal focus, menu keys and icon-button names (#195, #196)', async page => {
@@ -5062,7 +5085,7 @@ check('system cabinet: inner drawers wardrobe, one drawer height typed and back 
     sel = [s().id]; flipSel('h'); out.hinge += at(); undo(); out.hinge += at();
     sel = []; refresh(); return out;
   })()`);
-  const want = { card: '30 30 2', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '2 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
+  const want = { card: '30 30 0', inn: '30 30 2 240', typed: '18 30', auto: '30 30', out: '0 177.7', none: '0 2', old: 0, now: '1 2 false', hinge: 'LRLR' };
   if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('cabinet rules: ' + JSON.stringify(r));
   return r.inn + ' / ' + r.typed;
 });

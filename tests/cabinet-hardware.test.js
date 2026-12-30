@@ -22,7 +22,7 @@ test('hinges by door height', () => {
 });
 
 test('drawer wardrobe 135 × 60 × 250 (3 doors): the example Gary saw', () => {
-  assert.deepStrictEqual(list(card('sysWardD', 135, 60, 250)), { hinge6: 8, hinge3: 4, 'slide@500': 2, 'rod@859': 1, socket: 2, pin: 24, fix: 4, kd: 22, dowel: 22, foot: 6 });
+  assert.deepStrictEqual(list(card('sysWardD', 135, 60, 250)), { hinge6: 8, hinge3: 4, 'slide@500': 2, 'rod@859': 1, socket: 2, pin: 24, fix: 8, kd: 18, dowel: 18, foot: 6 });
 });
 
 test('a door on the middle board takes half-overlay hinges, on a side board full-overlay ones', () => {
@@ -63,12 +63,15 @@ test('hanging rod = cabinet width − 50 (side board 20, socket 5 on each side),
   assert.deepStrictEqual([list(card('sysWard', 90, 60, 250))['rod@850'], list(card('sysWard', 90, 60, 250)).socket], [2, 4]);
 });
 
-test('shelves: 4 per shelf, 6 when deeper than 65 cm; the board on a drawer frame is joined with KD', () => {
+test('shelves: 4 per shelf, 6 when deeper than 65 cm; the crosspiece of a drawer frame is none', () => {
   const o = d => cab(90, d, 210, [{ t: 'open', ns: 5 }]);
   assert.deepStrictEqual([60, 69, 70].map(d => list(o(d)).pin), [20, 20, 30], 'shelf depth = cabinet depth − 48');
   const fix = d => list(card('sysWard', 90, d, 250)).fix;
   assert.deepStrictEqual([fix(60), fix(70)], [8, 12], 'two fixed shelves');
-  assert.strictEqual(list(card('sysWardD', 90, 60, 250)).fix, 4, 'only the hat shelf');
+  const w = card('sysWardD', 90, 60, 250);
+  assert.strictEqual(list(w).fix, 8, 'outer drawers: no frame, hat shelf and the board above the drawers');
+  w.cab.bays[0].dr = 'in';
+  assert.strictEqual(list(w).fix, 4, 'inner drawers: only the hat shelf');
   assert.strictEqual(list(card('sysEntry', 45, 40, 250)).fix, 12, 'fixed boards between the sections');
 });
 
@@ -77,7 +80,10 @@ test('KD and dowels: 2 per joint, 3 above 70 cm depth, back rails 1 at each end'
   assert.strictEqual(n(card('sysOpen', 90, 35, 210)), 4 * 2 + 3 * 2);
   assert.strictEqual(n(card('sysOpen', 90, 35, 60)), 4 * 2, 'a 50 carcass has no back rail');
   assert.deepStrictEqual([70, 71].map(d => n(card('sysOpen', 90, d, 210))), [14, 18]);
-  assert.strictEqual(n(card('sysWardD', 90, 60, 250)), 14 + 2 * 2, 'two corners of the drawer frame');
+  const w = card('sysWardD', 90, 60, 250);
+  assert.strictEqual(n(w), 14, 'outer drawers have no frame');
+  w.cab.bays[0].dr = 'in';
+  assert.strictEqual(n(w), 14 + 2 * 2, 'two corners of the frame of inner drawers');
   assert.strictEqual(n(card('sysWard', 270, 60, 250)), 2 * (4 * 2 + 2 * 2 + 3 * 2), 'two bodies with a middle board');
 });
 
@@ -95,7 +101,7 @@ test('every card, old and new rules: whole positive counts, bodies kept apart', 
     assert.strictEqual(new Set(H.rows.map(r => r.body)).size, Y.nb);
     const C = E.cabCut(o), pcs = k => C.filter(r => r.kind === k).reduce((s, r) => s + r.n, 0), n = i => H.rows.filter(r => r.id === i).reduce((s, r) => s + r.n, 0);
     assert.strictEqual(n('pin'), 4 * pcs('shelf'), `${id} ${w} v${v}: shelves of the board list`);
-    assert.strictEqual(n('fix'), 4 * (pcs('hat') + pcs('divider') - pcs('filler') / 2), `${id} ${w} v${v}: fixed shelves of the board list`);
+    assert.strictEqual(n('fix'), 4 * (pcs('hat') + pcs('divider')), `${id} ${w} v${v}: fixed shelves of the board list`);
   }
 });
 

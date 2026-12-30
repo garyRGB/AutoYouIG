@@ -4301,9 +4301,11 @@ for (const k of Object.keys(TPL_FINISH)) {
    - dr = 'out' | 'in' on a hang bay = drawers under the rod (absent = none); on a drawer bay 'in' (absent = out).
      out = the fronts show, doors above (外抽). in = full-height doors in front, the drawer fronts set back 85 from the
      outer face of the doors (內抽). dz is not used: the zone follows from the heights.
-   - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29): in a wardrobe the drawers run inside a 25 board on each side, thick enough
-     to clear the hinges, under the 18 fixed board above them. q.frame = [bottom, top] of the side boards (absent = no frame:
-     dressers, sections and outer drawers of a drawer bay run on the cabinet itself). Behind the doors it is set back with the drawers.
+   - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29 / 30): only inner drawers that meet hinges have one, i.e. dr = 'in' behind doors:
+     a 25 board on each side that has hinges (kind filler; one for a single door), thick enough to clear them, set back with the
+     drawers, and an 18 board across (kind frameTop), joined at both ends with KD fittings, so it is no fixed shelf.
+     q.fL / q.fR = thickness of the left / right one (0 = none).
+     q.frame = [bottom, top] of the side boards, null = no frame: outer drawers and bays without a door run on the cabinet itself.
    - t = seg (分段, Gary, 2026-12-29: 玄關高櫃): segs = [{ k: door | drawer | open, h?, hg?, ns? }, …] from the top down to the
      kick board. h = height in mm of that section (absent = it takes what is left, shared equally); hg = hinge side of its
      single door; ns = its shelves. A fixed board closes every section; next to an open one it sits behind the front, so
@@ -4509,7 +4511,8 @@ function cabLayout(o) {
         if (inn) { // zone between the bottom board (or the top board) and the fixed board, the doors run in front of it
           q.in = q.top ? [zt - S.gap - st.zone, zt] : [zb, zb + S.gap + st.zone]; q.div = q.top ? q.in[0] - S.t : q.in[1];
         } else if (!fill) { q.dz = st.zone; q.div = q.top ? H - q.dz : K + q.dz - S.t; }
-        q.frame = inn ? q.in : t === 'hang' ? [zb, q.div] : null;
+        q.frame = inn && q.door ? q.in : null;
+        q.fL = q.frame && (q.half || q.hinge) !== 'R' ? S.inSide : 0; q.fR = q.frame && (q.half || q.hinge) !== 'L' ? S.inSide : 0;
       }
     } else if (t === 'drawer') {
       q.top = !!b.dtop;
@@ -4561,7 +4564,7 @@ function cabLayout(o) {
       if (q.stack) {
         const st = q.stack, inn = q.dr === 'in'; // from the top drawer down
         let z1 = inn ? (q.top ? q.in[1] - S.gap : q.in[1] - st.tail) : q.top ? H : K + st.zone - st.tail;
-        const a = inn ? q.a + S.inSide + S.gap : e[0][0], z = inn ? q.z - S.inSide - S.gap : e[e.length - 1][1];
+        const a = inn ? q.a + q.fL + S.gap : e[0][0], z = inn ? q.z - q.fR - S.gap : e[e.length - 1][1];
         st.h.forEach((fh, m) => { q.fronts.push(Object.assign({ kind: 'drawer', x0: a, x1: z, z0: z1 - fh, z1, m }, inn ? { in: true } : {})); z1 -= fh + st.g; });
       } else if (q.t === 'drawer' || q.t === 'dresser') {
         const zone = q.t === 'dresser' ? H - K + S.gap : q.dz, fh = (zone - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1], b0 = q.top ? H - q.dz + S.gap : K;
@@ -4596,9 +4599,9 @@ function cabBoards(o, open) {
     const ka = q.first ? a : q.x0, kz = q.last ? z : q.x1; // two backs meet behind the middle board
     add('back', q.i, S.back, cH - 2 * S.t + 2 * S.groove, kz - ka + (q.first ? S.groove : 0) + (q.last ? S.groove : 0), ka, kz, yb + S.backIn, ys, K + S.t, H - S.t);
     if (q.first) for (const rz of Y.rails) add('rail', q.i, S.railT, b1 - b0, S.rail, b0, b1, yb, yb + S.railT, rz, rz + S.rail);
-    if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = q.in ? D / 2 - S.inBack : yf; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
+    if (q.frame) for (const fx of [...(q.fL ? [a] : []), ...(q.fR ? [z - S.inSide] : [])]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
     if (q.segs) for (const dz of q.segs.divs) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, dz, dz + S.t);
-    if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
+    if (q.div != null) add(q.frame ? 'frameTop' : 'divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) {
       for (const hz of [q.hat, ...q.fix]) add('hat', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, hz, hz + S.shelf);
       for (const rz of q.rods) add('rod', q.i, 25, iw, 25, a, z, (ys + yf) / 2 - 12.5, (ys + yf) / 2 + 12.5, rz - 12.5, rz + 12.5);
@@ -4608,7 +4611,7 @@ function cabBoards(o, open) {
       const y0 = f.in ? D / 2 - S.inBack - S.t : yf + S.doorOff, fw = f.x1 - f.x0;
       if (open && f.kind === 'door') add('door', q.i, S.t, f.z1 - f.z0, fw, f.hinge === 'R' ? f.x1 - S.t : f.x0, f.hinge === 'R' ? f.x1 : f.x0 + S.t, y0, y0 + fw, f.z0, f.z1);
       else if (open && f.kind === 'drawer') { // full extension: the box comes all the way out, its back at the carcass front
-        const B = CAB_BOX, by = f.in ? y0 : yf, side = q.frame ? S.inSide : 0, bd = Math.max(100, Math.floor((by - ys - B.back) / 50) * 50), bx0 = a + side + B.slide, bx1 = z - side - B.slide;
+        const B = CAB_BOX, by = f.in ? y0 : yf, bd = Math.max(100, Math.floor((by - ys - B.back) / 50) * 50), bx0 = a + (q.fL || 0) + B.slide, bx1 = z - (q.fR || 0) - B.slide;
         const bz0 = Math.max(f.z0, f.lo != null ? f.lo : (q.out && q.top ? q.div + S.t : K + S.t)) + 10, bz1 = Math.max(bz0 + 40, f.z1 - 30), y1 = y0 + bd;
         add('drawer', q.i, S.t, f.z1 - f.z0, fw, f.x0, f.x1, y1, y1 + S.t, f.z0, f.z1);
         add('box', q.i, B.side, bd, bz1 - bz0, bx0, bx0 + B.side, by, y1, bz0, bz1);
@@ -4674,11 +4677,11 @@ function cabFollow(list) {
    Pure functions on top of the CAB-PARAM block; nothing is stored. Rules (Gary, 2026-12-29):
    - cabCut(o) → one line per different board of one body (櫃體): { body (-1 = the whole cabinet: the kick board), kind, T, L, W, n,
      el, ew, cls, big }. L × W (mm) = the finished size, the long side first, doors and drawers closed. Hanging rods are hardware.
-   - Edge banding: all four edges; back rails not on their two short ends, fixed shelves not on the left and right ends, backs and
+   - Edge banding: all four edges; back rails and kick boards not on their two short ends, fixed shelves not on the left and right ends, backs and
      drawer bottoms none. el / ew = how many of the two long / short edges are banded.
    - An adjustable shelf is 2 mm narrower than the clear width.
-   - A drawer = a box of four boards and a bottom, covered by its front, as deep as the open drawer in 3D. In a wardrobe it runs in
-     the drawer frame (kind filler: 25 boards on both sides, under the fixed board).
+   - A drawer = a box of four boards and a bottom, covered by its front, as deep as the open drawer in 3D. Inner drawers
+     behind doors run in the drawer frame (kinds filler and frameTop: 25 boards on the sides with hinges, an 18 board across).
    - The raw board is 2800 × 2070 with the grain along 2800, so the grain follows the long side of every board; big = a board that
      does not fit on one raw board.
    - Counted in 才 (303 × 303 mm) per class: carcass or front, and thickness. min = the least a small board is charged for. */
@@ -4693,7 +4696,7 @@ function cabCut(o) {
   };
   for (const b of cabBoards(o)) {
     if (b.kind === 'rod') continue;
-    const ends = b.kind === 'rail' || b.kind === 'hat' || b.kind === 'divider', none = b.kind === 'back';
+    const ends = ['rail', 'kick', 'hat', 'divider'].includes(b.kind), none = b.kind === 'back';
     add(b.bay, b.kind, b.T, b.kind === 'shelf' ? b.L - CAB_CUT.shelf : b.L, b.B, none ? 0 : 2, none || ends ? 0 : 2);
   }
   const box = cabBoards(o, true).filter(b => b.kind === 'box'); // four per drawer: side, side, back, bottom
@@ -4724,7 +4727,7 @@ function cabCaiSum(rows) {
    - Hanging rod = clear width − 14: a side board counts as 20, 5 for the socket on each side; two sockets per rod.
    - Every adjustable shelf has 4 shelf pins, every fixed shelf 4 connectors; shelves deeper than 650: 6.
    - Every joint = 2 cam fittings (KD) + 2 dowels, 3 in a cabinet deeper than 700: top and bottom board (2 ends each), middle board
-     (2 ends), the two corners of a drawer frame (its top board needs no connectors then). A back rail has 1 of each at both ends.
+     (2 ends), the two ends of the crosspiece of a drawer frame (no fixed shelf, so no connectors). A back rail has 1 of each at both ends.
    - 4 feet per body, 2 more under a middle board; none without a kick board.
    - Not counted, there is no rule yet: how frame sides, kick board and drawer boxes are fixed; pulls; spares. */
 const CAB_HW = { rod: 14, shelfDeep: 650, jointDeep: 700, near: 5, doorMax: 2400, slide: [250, 600] };
@@ -11868,6 +11871,7 @@ function cabPanelHtml(o) {
   h += `<div class="stat"><span>${L('Levha', 'Boards')}</span><b>${cut.reduce((s, x) => s + x.n, 0)}</b></div>`;
   for (const c of cabCaiSum(cut)) h += `<div class="stat"><span>${cabClsName(c)}</span><b>${L(`${c.cai.toFixed(1)} cai`, `${c.cai.toFixed(1)} cai`)}</b></div>`;
   if (big) h += `<div class="stat"><span>⚠</span><b>${L(`${big} levha ham levhaya sığmıyor (2800 × 2070)`, `${big} boards do not fit on a raw board (2800 × 2070)`)}</b></div>`;
+  h += `<div class="row"><button type="button" class="btn sm" data-act="cabcut">🪵 ${L('Tüm levha listesi', 'Full board list')}</button></div>`;
   if (r.dropped) h += `<div class="stat"><span>⚠</span><b>${L(`3B'de ${r.dropped} parça gösterilmiyor (sınır 64)`, `${r.dropped} boards are left out of the 3D model (limit 64)`)}</b></div>`;
   h += `<p class="muted" style="margin:0 0 6px">${L('Ölçüler mm. Otomatik değerler eşyanın ölçüsüne uyar; elle girilen kilitlenir (🔒).', 'Sizes in mm. Automatic values follow the item size; a value you type is locked (🔒).')}</p>`;
   if (!v2) h += `<div class="row"><button type="button" class="btn sm" data-act="cabv2" title="${L('Bu dolap eski kurallarla çizildi, ölçüleri korunuyor. Yeni kurallar: kapak 20–45 cm, gövde başına en çok 3 kapak, çekmece 30 cm, parmak boşluğu 2 cm, arka kuşaklar, iç / dış çekmece.', 'This cabinet was drawn with the old rules and keeps its sizes. New rules: doors 20–45 cm, 3 doors per body at most, drawers 30 cm, finger gap 2 cm, back rails, outer / inner drawers.')}">↻ ${L('Yeni kuralları uygula', 'Use the new rules')}</button></div>`;
@@ -12672,7 +12676,7 @@ function onPropsClick(e) {
     if (b.dataset.f === 'add') { if (L0.length >= CAB_SEGS_MAX) return; L0.splice(m + 1, 0, { k: 'open' }); } else { if (L0.length < 2) return; L0.splice(m, 1); }
     cabSync(o); commit(); refresh(); if (ui.view3d && T3) schedBuild3D(); return;
   }
-  if (a === 'cabhw') { ui.qtyTab = 'hw'; qtyModal(); return; } // 五金清單 (CAB-HW)
+  if (a === 'cabhw' || a === 'cabcut') { ui.qtyTab = a.slice(3); qtyModal(); return; } // 五金 / 板件清單 (CAB-HW, CAB-CUT)
   if (a === 'cabv2') { // eski dolap (v 1) → yeni kurallar: kapak ≤ 45, çekmece 30, parmak boşluğu 2, arka kuşak
     const o = os.length === 1 && os[0].kind === 'furn' ? os[0].o : null, c = o && o.cab; if (!c || c.v === 2) return;
     for (const b of c.bays) if (b.t === 'hang') { if (b.nr === 2) delete b.nr; else b.nr = 1; }
@@ -17966,42 +17970,81 @@ function qtyFinishName(kind, proj) {
 }
 const qtyNearEdge = (p, pts, tol) => pts.some((a, i) => { const b = pts[(i + 1) % pts.length], L2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2; if (!L2) return false; const t = clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / L2, 0, 1); return Math.hypot(a.x + (b.x - a.x) * t - p.x, a.y + (b.y - a.y) * t - p.y) <= tol; });
 const cabClsName = c => c.front ? L(`Kapak ve çekmece önü ${c.T} mm`, `Doors and drawer fronts ${c.T} mm`) : c.T === CAB_SPEC.back ? L(`Arkalık ${c.T} mm`, `Backs ${c.T} mm`) : L(`Gövde levhası ${c.T} mm`, `Carcass boards ${c.T} mm`); // 系統櫃板材 (CAB-CUT)
+const cabBodyTitle = (o, Y, b) => { const q = Y.bays.find(x => x.body === b), d = BYID[o.type]; return `${o.label || (d ? itemName(d) : o.name || o.type)} · ${[q.bx1 - q.bx0, Y.D, Y.cH].map(v => Math.round(v)).join(' × ')} mm`; }; // one body (櫃體): name and size
 // 五金 (CAB-HW) of the cabinets on `floors`: sum = totals per item and size; groups = bodies with the same size and hardware together
 function cabHwData(proj, floors) {
   const nos = cabNumbers(proj.floors), sum = new Map(), groups = new Map(), warn = [];
   for (const f of floors) for (const o of (f.furn || []).filter(o => o.cab && !o.hidden)) {
-    const raw = proj.floors.find(x => x.id === f.id) || f, H = cabHw(o, cabSides(o, cabWalls(raw))), Y = cabLayout(o), d = BYID[o.type], no = nos.get(o.id) || [];
+    const raw = proj.floors.find(x => x.id === f.id) || f, H = cabHw(o, cabSides(o, cabWalls(raw))), Y = cabLayout(o), no = nos.get(o.id) || [];
     for (const r of H.rows) { const k = r.id + '|' + r.size, e = sum.get(k); if (e) e.n += r.n; else sum.set(k, { id: r.id, size: r.size, n: r.n }); }
     for (let b = 0; b < Y.nb; b++) {
-      const q = Y.bays.find(x => x.body === b), rows = H.rows.filter(r => r.body === b), size = [q.bx1 - q.bx0, Y.D, Y.cH].map(v => Math.round(v)).join(' × ') + ' mm', name = o.label || (d ? itemName(d) : o.name || o.type);
-      const k = JSON.stringify([name, size, rows.map(r => [r.id, r.size, r.n])]), g = groups.get(k) || { nos: [], name, size, rows };
+      const rows = H.rows.filter(r => r.body === b), title = cabBodyTitle(o, Y, b), k = JSON.stringify([title, rows.map(r => [r.id, r.size, r.n])]), g = groups.get(k) || { nos: [], title, rows };
       g.nos.push(no[b] || '?'); groups.set(k, g);
       for (const w of H.warn) if (w.body === b) warn.push({ no: no[b] || '?', k: w.k, v: w.v });
     }
   }
   return { sum: [...sum.values()].sort((a, b) => CAB_HW_IDS.indexOf(a.id) - CAB_HW_IDS.indexOf(b.id) || a.size - b.size), groups: [...groups.values()], warn };
 }
+// 板件 (CAB-CUT) of the cabinets on `floors`: sum = pieces and 才 per class; groups = bodies with the same size and boards together;
+// kicks = the kick boards, which run under all bodies of a cabinet; big = boards larger than a raw board
+const cabCutName = k => ({
+  side: L('Yan levha', 'Side board'), mid: L('Orta dikme', 'Middle board'), top: L('Üst levha', 'Top board'), bottom: L('Alt levha', 'Bottom board'), back: L('Arkalık', 'Back board'),
+  rail: L('Arka kuşak', 'Back rail'), divider: L('Sabit raf', 'Fixed shelf'), hat: L('Sabit raf', 'Fixed shelf'), shelf: L('Hareketli raf', 'Adjustable shelf'), door: L('Kapak', 'Cabinet door'),
+  drawer: L('Çekmece önü', 'Drawer face'), kick: L('Süpürgelik', 'Kick board'), filler: L('Çekmece çerçevesi yanı', 'Drawer frame side'), frameTop: L('Çekmece çerçevesi üstü', 'Drawer frame crosspiece'), boxSide: L('Çekmece kutusu yanı', 'Drawer box side'),
+  boxEnd: L('Çekmece kutusu ön / arka', 'Drawer box front / back'), boxBottom: L('Çekmece kutusu altı', 'Drawer box bottom'),
+})[k] || k;
+const cabCutBand = r => r.el && r.ew ? L('4 kenar bantlı', '4 edges banded') : r.el ? L('Yalnız uzun kenarlar bantlı', 'Only the long edges banded') : r.ew ? L('Yalnız kısa kenarlar bantlı', 'Only the short edges banded') : L('Bantsız', 'No edge banding');
+function cabCutData(proj, floors) {
+  const nos = cabNumbers(proj.floors), all = [], pcs = new Map(), groups = new Map(), kicks = new Map(), big = [];
+  const put = (m, k, r, no) => { const e = m.get(k) || Object.assign({}, r, { n: 0, cai: 0, nos: [] }); e.n += r.n; e.cai += cabCai(r); if (no) e.nos.push(no); m.set(k, e); };
+  const key = r => [cabCutName(r.kind), r.T, r.L, r.W, r.el, r.ew].join('|');
+  for (const f of floors) for (const o of (f.furn || []).filter(o => o.cab && !o.hidden)) {
+    const Y = cabLayout(o), cut = cabCut(o), no = nos.get(o.id) || [];
+    all.push(...cut);
+    for (const r of cut) { pcs.set(r.cls, (pcs.get(r.cls) || 0) + r.n); if (r.big) big.push({ no: r.body < 0 ? no.join(', ') : no[r.body] || '?', r }); }
+    for (const r of cut) if (r.body < 0) put(kicks, key(r), r, no.join(', '));
+    for (let b = 0; b < Y.nb; b++) {
+      const m = new Map(); for (const r of cut) if (r.body === b) put(m, key(r), r);
+      const rows = [...m.values()], at = r => rows.findIndex(x => cabCutName(x.kind) === cabCutName(r.kind)); // boards of the same name next to each other
+      const t = cabBodyTitle(o, Y, b), k = t + JSON.stringify([...m].map(([k, r]) => [k, r.n])), g = groups.get(k) || { nos: [], title: t, rows: rows.map(r => [at(r), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]) };
+      g.nos.push(no[b] || '?'); groups.set(k, g);
+    }
+  }
+  return { sum: cabCaiSum(all).map(c => Object.assign(c, { n: pcs.get(c.cls) })), groups: [...groups.values()], kicks: [...kicks.values()], big };
+}
+const cabCutSize = r => `${r.L} × ${r.W} × ${r.T} mm`;
+const cabCutLine = (r, x, note) => ({ name: cabCutName(r.kind), spec: cabCutSize(r), qty: r.n * x, unit: L('levha', 'boards'), more: [Math.round(r.cai * x * 10) / 10], note });
+const cabCutList = d => ({
+  cols: [L('cai', 'cai')],
+  total: d.sum.map(c => ({ name: cabClsName(c), spec: '', qty: c.n, unit: L('levha', 'boards'), more: [Math.round(c.cai * 10) / 10], note: '' })),
+  groups: [...d.groups.map(g => ({ nos: g.nos, title: g.title, lines: g.rows.map(r => cabCutLine(r, g.nos.length, cabCutBand(r))) })),
+    ...(d.kicks.length ? [{ nos: [L('Ortak', 'Shared')], title: cabCutName('kick'), lines: d.kicks.map(r => cabCutLine(r, 1, r.nos.join(' / ') + ' · ' + cabCutBand(r))) }] : [])],
+  warn: d.big.map(({ no, r }) => `${no}: ${cabCutName(r.kind)} ${r.L} × ${r.W}: ` + L('ham levhadan (2800 × 2070) büyük, eklenmesi gerekir', 'larger than a raw board (2800 × 2070), it needs a joint')),
+  foot: L('Bütçe için bitmiş ölçüler: uzun kenar önce, damar uzun kenar boyunca. Bant payı, delikler ve ham levha yerleşimi hesaplanmadı. Küçük levhalar en az cai ile sayılır.', 'Finished sizes for a budget: the long side first, the grain follows it. No allowance for edge banding, no drilling, no nesting on raw boards. Small boards count as the minimum cai.'),
+});
 // a list per cabinet number, shared by the tabs of the quantities view:
-// { total: [line], groups: [{ nos, title, lines: [line] }], warn: [text], foot } · line = { name, spec, qty, unit, note }
+// { cols, total: [line], groups: [{ nos, title, lines: [line] }], warn: [text], foot } · line = { name, spec, qty, unit, more, note };
+// cols (optional) = headings of extra number columns before the note, more = their values
 const cabHwList = d => ({
   total: d.sum.map(r => cabHwLine(r, r.n)),
-  groups: d.groups.map(g => ({ nos: g.nos, title: `${g.name} · ${g.size}`, lines: g.rows.map(r => cabHwLine(r, r.n * g.nos.length)) })),
+  groups: d.groups.map(g => ({ nos: g.nos, title: g.title, lines: g.rows.map(r => cabHwLine(r, r.n * g.nos.length)) })),
   warn: d.warn.map(w => w.no + ': ' + cabHwWarn(w)),
   foot: L('Net miktarlar, yedek yok. Sayılmayanlar: çekmece çerçevesi yanlarının, süpürgeliğin ve çekmece kutularının bağlantıları, kulplar.', 'Net quantities, no spares. Not counted: what fixes the drawer frame sides, the kick board and the drawer boxes; pulls.'),
 });
 function cabListHtml(t) {
-  const row = l => `<tr><td>${esc(l.name)}</td><td>${esc(l.spec)}</td><td class="n">${l.qty}</td><td>${esc(l.unit)}</td><td>${esc(l.note)}</td></tr>`, sec = s => `<tr class="qty-sec"><th colspan="5">${s}</th></tr>`;
+  const cols = t.cols || [], row = l => `<tr><td>${esc(l.name)}</td><td>${esc(l.spec)}</td><td class="n">${l.qty}</td><td>${esc(l.unit)}</td>${cols.map((c, i) => `<td class="n">${l.more[i]}</td>`).join('')}<td>${esc(l.note)}</td></tr>`, sec = s => `<tr class="qty-sec"><th colspan="${5 + cols.length}">${s}</th></tr>`;
   let h = t.warn.map(w => `<p class="cabw" style="margin:0 0 6px;color:var(--warn)">⚠ ${esc(w)}</p>`).join('');
-  h += `<div class="qty-wrap"><table class="qty"><thead><tr><th>${L('Kalem', 'Item')}</th><th>${L('Özellik', 'Spec')}</th><th class="n">${L('Miktar', 'Qty')}</th><th>${L('Birim', 'Unit')}</th><th>${L('Not', 'Note')}</th></tr></thead><tbody>${sec(esc(L('Toplam', 'Total')))}${t.total.map(row).join('')}`;
+  h += `<div class="qty-wrap"><table class="qty"><thead><tr><th>${L('Kalem', 'Item')}</th><th>${L('Özellik', 'Spec')}</th><th class="n">${L('Miktar', 'Qty')}</th><th>${L('Birim', 'Unit')}</th>${cols.map(c => `<th class="n">${esc(c)}</th>`).join('')}<th>${L('Not', 'Note')}</th></tr></thead><tbody>${sec(esc(L('Toplam', 'Total')))}${t.total.map(row).join('')}`;
   for (const g of t.groups) h += sec(`${esc(g.nos.join(', '))}${g.nos.length > 1 ? ' (× ' + g.nos.length + ')' : ''} · ${esc(g.title)}`) + g.lines.map(row).join('');
   return h + `</tbody></table></div><p class="muted" style="margin:10px 0 0">${esc(t.foot)}</p>`;
 }
 function cabListRows(t) { // CSV: one line per cabinet number and item, then the totals
-  const head = [L('Dolap no', 'Cabinet no.'), L('Kalem', 'Item'), L('Özellik', 'Spec'), L('Miktar', 'Quantity'), L('Birim', 'Unit'), L('Not', 'Note')], line = (no, l) => [no, l.name, l.spec, qtyNum(l.qty), l.unit, l.note];
+  const head = [L('Dolap no', 'Cabinet no.'), L('Kalem', 'Item'), L('Özellik', 'Spec'), L('Miktar', 'Quantity'), L('Birim', 'Unit'), ...(t.cols || []), L('Not', 'Note')], line = (no, l) => [no, l.name, l.spec, qtyNum(l.qty), l.unit, ...(l.more || []).map(qtyNum), l.note];
   return [head, ...t.groups.flatMap(g => g.lines.map(l => line(g.nos.join(' '), l))), [], ...t.total.map(l => line(L('Toplam', 'Total'), l)), ...(t.warn.length ? [[]] : []), ...t.warn.map(w => ['⚠', w])];
 }
 // tabs of the quantities view next to the overview: id → { label, file (ASCII, for the CSV name), list }; shown when the project has system cabinets
 const QTY_TABS = {
+  cut: { label: () => L('Levhalar', 'Boards'), file: 'cabinet-boards', list: () => cabCutList(cabCutData(P, qtyFloors())) },
   hw: { label: () => L('Dolap donanımı', 'Cabinet hardware'), file: 'cabinet-hardware', list: () => cabHwList(cabHwData(P, qtyFloors())) },
 };
 const qtyTab = () => QTY_TABS[ui.qtyTab] && P.floors.some(f => (f.furn || []).some(o => o.cab)) ? QTY_TABS[ui.qtyTab] : null;
