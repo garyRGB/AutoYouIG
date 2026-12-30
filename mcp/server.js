@@ -1161,8 +1161,8 @@ for (const k of Object.keys(TPL_FINISH)) {
      closed doors and drawers. A full-width single door turns on its hg side; in a bay with more, the left half opens left, the rest right.
    - wall = { L?: 0 | 1, R?: 0 | 1 }: that end stands against a wall, set by hand (absent = worked out from the plan, CAB-HW). It
      only counts for the hardware list: a door hinged next to a wall gets angle limiters.
-   - thick = 1: the doors are thick ones (厚門, Gary, 2026-12-30) and take thick-door hinges (absent = 18 mm doors). It only counts
-     for the hardware list: boards and 3D keep the 18 mm doors until there is a rule for their thickness.
+   - thick = 1: the doors are thick ones (厚門, Gary, 2026-12-30): 25 boards that take thick-door hinges (absent = 18). The depth of
+     the item includes the doors, so the carcass gets 7 shallower. Drawer fronts stay 18.
    - on / was: this cabinet sits on top of cabinet `on` (上下櫃磁吸, cabStack); `was` = { elev, kick } from before it was
      stacked, put back when it is dragged off.
    - A field that is absent is worked out from the size with CAB_SPEC (automatic); a number is the user's own value
@@ -1208,7 +1208,7 @@ for (const k of Object.keys(TPL_FINISH)) {
    - cabSync(o) rebuilds o.parts (and pbase = the item size) from cab, so the parts renderer draws the real boards in
      2D and 3D and nothing is stretched. Items without cab are untouched. */
 const CAB_V = 2; // rules for newly placed cabinets
-const CAB_SPEC = { t: 18, back: 8, backIn: 20, groove: 8, shelf: 25, gap: 3, doorOff: 2, kick: 100, bayMax: 1000, doorMax: 500, drawerH: 250, pitch: 350, dz: 750, hat: 350, rod: 50 };
+const CAB_SPEC = { t: 18, thick: 25, back: 8, backIn: 20, groove: 8, shelf: 25, gap: 3, doorOff: 2, kick: 100, bayMax: 1000, doorMax: 500, drawerH: 250, pitch: 350, dz: 750, hat: 350, rod: 50 };
 const CAB_SPEC2 = Object.assign({}, CAB_SPEC, { bodyDoors: 3, bayOpen: 1000, doorMax: 450, doorMin: 200, drawerH: 300, drawerMin: 80, finger: 20, clear: 900, inBack: 85, inSide: 25, rail: 80, railT: 18, segMin: 80 });
 const cabSpec = c => c && c.v === 2 ? CAB_SPEC2 : CAB_SPEC;
 const CAB_TYPES = ['hang', 'shelf', 'drawer', 'open', 'dresser', 'seg'], CAB_SEG_KINDS = ['door', 'drawer', 'open'], CAB_SEGS_MAX = 8;
@@ -1372,7 +1372,7 @@ function cabShelfZ(z0, z1, n, th) {
 function cabLayout(o) {
   const c = o.cab || {}, S = cabSpec(c), v2 = S === CAB_SPEC2;
   const W = Math.max(100, (+o.w || 0) * 10), D = Math.max(100, (+o.d || 0) * 10), H = Math.max(300, (+o.h || 0) * 10);
-  const K = c.kick === 0 ? 0 : Math.min(S.kick, H / 4), cH = H - K, cD = Math.max(50, D - S.t - S.doorOff);
+  const K = c.kick === 0 ? 0 : Math.min(S.kick, H / 4), cH = H - K;
   const zb = K + S.t, zt = H - S.t, ih = zt - zb;
   const hasDoor = b => b.t !== 'open' && b.t !== 'dresser' && b.door !== 0 && (b.t !== 'seg' || (b.segs || []).some(g => g.k === 'door'));
   let plan = v2 ? cabBodies(c, S, W, true) : null;
@@ -1463,7 +1463,8 @@ function cabLayout(o) {
     });
     i = j + 1;
   }
-  return { W, D, H, K, cH, cD, n, nAuto, nb: v2 ? plan.nb : n, nbMin: v2 ? plan.min : 1, bays, rails: v2 ? cabRails(o, S, cH, zb, zt) : [] };
+  const dT = c.thick && bays.some(q => q.fronts.some(x => x.kind === 'door')) ? S.thick : S.t, cD = Math.max(50, D - dT - S.doorOff); // door thickness, carcass depth
+  return { W, D, H, K, cH, cD, dT, n, nAuto, nb: v2 ? plan.nb : n, nbMin: v2 ? plan.min : 1, bays, rails: v2 ? cabRails(o, S, cH, zb, zt) : [] };
 }
 // v 2: back rails of each body → bottom elevations (Gary, 2026-12-29); H = carcass height
 function cabRails(o, S, H, zb, zt) {
@@ -1499,7 +1500,7 @@ function cabBoards(o, open) {
     for (const sz of q.shelves) add('shelf', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, sz, sz + S.shelf);
     for (const f of q.fronts) {
       const y0 = f.in ? D / 2 - S.inBack - S.t : yf + S.doorOff, fw = f.x1 - f.x0;
-      if (open && f.kind === 'door') add('door', q.i, S.t, f.z1 - f.z0, fw, f.hinge === 'R' ? f.x1 - S.t : f.x0, f.hinge === 'R' ? f.x1 : f.x0 + S.t, y0, y0 + fw, f.z0, f.z1);
+      if (open && f.kind === 'door') add('door', q.i, Y.dT, f.z1 - f.z0, fw, f.hinge === 'R' ? f.x1 - Y.dT : f.x0, f.hinge === 'R' ? f.x1 : f.x0 + Y.dT, y0, y0 + fw, f.z0, f.z1);
       else if (open && f.kind === 'drawer') { // full extension: the box comes all the way out, its back at the carcass front
         const B = CAB_BOX, by = f.in ? y0 : yf, bd = Math.max(100, Math.floor((by - ys - B.back) / 50) * 50), bx0 = a + (q.fL || 0) + B.slide, bx1 = z - (q.fR || 0) - B.slide;
         const bz0 = Math.max(f.z0, f.lo != null ? f.lo : (q.out && q.top ? q.div + S.t : K + S.t)) + 10, bz1 = Math.max(bz0 + 40, f.z1 - 30), y1 = y0 + bd;
@@ -1509,7 +1510,7 @@ function cabBoards(o, open) {
         add('box', q.i, B.side, bx1 - bx0 - 2 * B.side, bz1 - bz0, bx0 + B.side, bx1 - B.side, by, by + B.side, bz0, bz1);
         add('box', q.i, B.bottom, bx1 - bx0 - 2 * B.side, bd - B.side, bx0 + B.side, bx1 - B.side, by + B.side, y1, bz0, bz0 + B.bottom);
       }
-      else add(f.kind, q.i, S.t, f.z1 - f.z0, fw, f.x0, f.x1, y0, y0 + S.t, f.z0, f.z1);
+      else { const T = f.kind === 'door' ? Y.dT : S.t; add(f.kind, q.i, T, f.z1 - f.z0, fw, f.x0, f.x1, y0, y0 + T, f.z0, f.z1); }
     }
   }
   if (K > 0) add('kick', -1, S.t, W, K, -W / 2, W / 2, yf - S.t, yf, 0, K);
@@ -5055,7 +5056,7 @@ tool('add_furniture',
     lightColor: { type: 'string', description: 'Light fixtures only: custom light colour #rrggbb (overrides kelvin).' },
     beam: { type: 'number', description: 'Spot fixtures only (downlight, trackSpot): beam angle in degrees (10–120).' },
     rmat: { type: 'string', enum: Object.keys(ROOF_MATS), description: 'Roof only: covering tile | shingle | metal | slate | concrete | none (default tile; flat concrete).' },
-    cab: { type: 'object', description: 'System cabinets only (catalogIds sysWard, sysWardD, sysEntry, sysWall, sysOpen, sysLow, sysLowD, sysTV, sysDresser: parametric): {n?, one?, kick?, doorsOpen?, wall?: {L?, R?} (1 = that end stands against a wall, 0 = it does not; only for the hardware list, absent = from the plan), thick?: 1 (thick doors: thick-door hinges in the hardware list; boards and 3D keep 18 mm doors), bays: [{t: hang|shelf|drawer|open|dresser|seg, door?, ds?, hg?, ns?, nd?, dh?, dr?, hd?, fg?, nr?, dtop?, segs?}]}. Left out, each card starts with its own layout (sysWard: 2 hanging rods; sysWardD: 2 drawers under the rod with their fronts showing, doors above (dr = "in" puts them behind full-height doors); sysEntry (玄關高櫃): upper door 80, open, drawer 20, lower door 60 cm; wall cabinet: no kick board, 145 cm up; low cabinet with drawer: drawer on top). The item h is the total height: the carcass plus 10 cm of feet and kick board (a 240 cm carcass = h 250; kick = 0 or a wall cabinet: no feet, h = the carcass). n = bodies (櫃體): one body takes 3 doors at most, more doors = more bodies; a 3-door body has two bays, a pair of doors and a single door with a board between them (one = "L": the single door on the left), so bays lists the pair first, then the single door. door = doors in a bay (1 in a bay over 45 cm = a door over half of it, the other half open; ds = "R" puts it on the right half, absent = left), hg = "R" = a full-width single door has its hinges on the right and opens from the left (absent = hinges on the left, for the single door of a 3-door body on its outer side), ns = adjustable shelves, nd = drawers, dh = drawer front heights in mm, the top drawer first, null = automatic, dr = "out" | "in" = drawers under the rod of a hang bay with visible fronts / behind the doors (a drawer bay: "in", absent = out), segs (seg bay) = sections from the top down, [{k: "door"|"drawer"|"open", h: height in mm (absent = takes what is left), hg: "R" = hinges on the right, ns: shelves}], hd = "flat" = 3 mm between drawer fronts (absent = bevelled finger pull; a dresser then has whole-cm fronts and shares the rest over the gaps), fg = finger gap in mm, nr = hanging rods (hang: 1 or 2, 2 = a fixed shelf in the middle), dtop = true: drawers on top (drawer), kick = 0: no kick board, doorsOpen = true: doors open and drawers pulled out in 3D. Leave a field out to have it worked out from w/d/h (one door 20–45 cm wide, ≤ 3 doors in a body, bodies without doors ≤ 100 cm, drawer fronts 30 cm, finger gap 2 cm, 2 rods only when each zone keeps 90 cm, shelves every ≈ 35 cm); a number locks it. Boards: carcass 18 mm, back 8 mm in a groove 20 mm from the back with horizontal back rails behind it, shelves 25 mm, depth includes the doors, 10 cm kick board. Cabinets from older projects have v: 1 and keep their old sizes; v: 2 switches one to these rules. Change it later with update_object {cab: …}.' },
+    cab: { type: 'object', description: 'System cabinets only (catalogIds sysWard, sysWardD, sysEntry, sysWall, sysOpen, sysLow, sysLowD, sysTV, sysDresser: parametric): {n?, one?, kick?, doorsOpen?, wall?: {L?, R?} (1 = that end stands against a wall, 0 = it does not; only for the hardware list, absent = from the plan), thick?: 1 (25 mm doors instead of 18, with thick-door hinges in the hardware list; the carcass gets 7 mm shallower), bays: [{t: hang|shelf|drawer|open|dresser|seg, door?, ds?, hg?, ns?, nd?, dh?, dr?, hd?, fg?, nr?, dtop?, segs?}]}. Left out, each card starts with its own layout (sysWard: 2 hanging rods; sysWardD: 2 drawers under the rod with their fronts showing, doors above (dr = "in" puts them behind full-height doors); sysEntry (玄關高櫃): upper door 80, open, drawer 20, lower door 60 cm; wall cabinet: no kick board, 145 cm up; low cabinet with drawer: drawer on top). The item h is the total height: the carcass plus 10 cm of feet and kick board (a 240 cm carcass = h 250; kick = 0 or a wall cabinet: no feet, h = the carcass). n = bodies (櫃體): one body takes 3 doors at most, more doors = more bodies; a 3-door body has two bays, a pair of doors and a single door with a board between them (one = "L": the single door on the left), so bays lists the pair first, then the single door. door = doors in a bay (1 in a bay over 45 cm = a door over half of it, the other half open; ds = "R" puts it on the right half, absent = left), hg = "R" = a full-width single door has its hinges on the right and opens from the left (absent = hinges on the left, for the single door of a 3-door body on its outer side), ns = adjustable shelves, nd = drawers, dh = drawer front heights in mm, the top drawer first, null = automatic, dr = "out" | "in" = drawers under the rod of a hang bay with visible fronts / behind the doors (a drawer bay: "in", absent = out), segs (seg bay) = sections from the top down, [{k: "door"|"drawer"|"open", h: height in mm (absent = takes what is left), hg: "R" = hinges on the right, ns: shelves}], hd = "flat" = 3 mm between drawer fronts (absent = bevelled finger pull; a dresser then has whole-cm fronts and shares the rest over the gaps), fg = finger gap in mm, nr = hanging rods (hang: 1 or 2, 2 = a fixed shelf in the middle), dtop = true: drawers on top (drawer), kick = 0: no kick board, doorsOpen = true: doors open and drawers pulled out in 3D. Leave a field out to have it worked out from w/d/h (one door 20–45 cm wide, ≤ 3 doors in a body, bodies without doors ≤ 100 cm, drawer fronts 30 cm, finger gap 2 cm, 2 rods only when each zone keeps 90 cm, shelves every ≈ 35 cm); a number locks it. Boards: carcass 18 mm, back 8 mm in a groove 20 mm from the back with horizontal back rails behind it, shelves 25 mm, depth includes the doors, 10 cm kick board. Cabinets from older projects have v: 1 and keep their old sizes; v: 2 switches one to these rules. Change it later with update_object {cab: …}.' },
     pts: { type: 'array', items: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }, description: 'Roof only: optional custom polygon footprint corners [{x, y}, ...] in local cm relative to centre (x, y) (default hip if roofType omitted).' },
     floorIndex: floorArg,
   },

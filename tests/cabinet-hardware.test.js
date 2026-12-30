@@ -35,7 +35,7 @@ test('a door on the middle board takes half-overlay hinges, on a side board full
   assert.strictEqual(list(card('sysWard', 180, 60, 250)).hinge3, undefined, 'two bodies side by side have side boards of their own');
 });
 
-test('thick doors take thick-door hinges, one more from 2400 mm up; boards stay the same', () => {
+test('thick doors take thick-door hinges, one more from 2400 mm up', () => {
   const thick = (id, w, d, h) => { const o = card(id, w, d, h); o.cab.thick = 1; return o; };
   assert.strictEqual(list(card('sysWard', 90, 60, 250)).hinge6, 8);
   const a = list(thick('sysWard', 90, 60, 250));
@@ -45,7 +45,6 @@ test('thick doors take thick-door hinges, one more from 2400 mm up; boards stay 
   assert.strictEqual(list(thick('sysWard', 90, 60, 249)).hingeT, 8, 'below 2400 as usual');
   assert.strictEqual(list(thick('sysWard', 90, 60, 250), { L: true }).limiter, 2, 'half of 5, 2 at most');
   assert.deepStrictEqual(E.cabHw(thick('sysWard', 90, 60, 260)).warn, [{ body: 0, k: 'door', v: 2500, n: 5 }]);
-  assert.deepStrictEqual(E.cabCut(thick('sysWard', 90, 60, 250)), E.cabCut(card('sysWard', 90, 60, 250)), 'no rule for their boards yet');
   assert.deepStrictEqual(E.CAB_HW_SPECIAL, E.CAB_HW_IDS.filter(id => id.startsWith('hinge') && id !== 'hinge6'), 'every hinge but the 六分 one is special');
   for (const [v, want] of [[1, 1], [true, 1], [0, undefined], ['1', undefined], [2, undefined]]) assert.strictEqual(E.cleanCab({ cab: { v: 2, bays: [], thick: v } }).cab.thick, want, String(v));
 });

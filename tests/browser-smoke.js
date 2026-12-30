@@ -4868,12 +4868,12 @@ check('system cabinet totals in the project panel: rooms, numbers, hinges, floor
     out.special = num(qa('.stat').find(e => text(e) === 'Special hinges')); out.parts = H.filter(l => /Half-overlay|Thick/.test(l.name)).map(l => l.qty);
     qa('.cabrows .stat')[1].click(); out.picked = sel.join() === c.id; const s = q('[data-p="thick"]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); out.thin = !('thick' in c.cab); undo(); out.undone = P.floors[0].furn.some(o => o.cab && o.cab.thick === 1);
     sel = []; refresh(); out.kept = qa('.cabrows').length; q('[data-act="cabgo"][data-fl="1"]').click(); out.floor = fi === 1 && sel.join() === d.id; fi = 0; sel = []; refresh();
-    q('[data-act="cabcut"]').click(); out.all = ui.qtyAll && !!document.querySelector('#modal table.qty') && document.querySelectorAll('#modal .cabw').length; closeModal(); ui.qtyAll = false; ui.qtyTab = '';
+    q('[data-act="cabcut"]').click(); out.all = ui.qtyAll && !!document.querySelector('#modal table.qty') && [...document.querySelectorAll('#modal table.qty td')].some(t => /fronts 25 mm/.test(t.textContent)); closeModal(); ui.qtyAll = false; ui.qtyTab = '';
     const tick = () => new Promise(res => setTimeout(res, 30)); sec().open = false; await tick(); refresh(); out.fold = !sec().open; sec().open = true; await tick(); refresh(); out.unfold = sec().open && !/cab/.test(localStorage.getItem('fp_props_sec') || ''); ui.cabRooms = null;
     return out;
   })()`);
   const ok = r.none && r.open && r.rows.length === 3 && /Hall \(A\)$/.test(r.rows[0]) && /Bed \(2 cabinets\)$/.test(r.rows[1]) && /Not in a room \(E\)$/.test(r.rows[2]) && r.closed === 0 && r.inside.join('|') === 'B|C, D' && r.cai && r.same
-    && r.parts.length === 2 && r.special === r.parts[0] + r.parts[1] && r.picked && r.thin && r.undone && r.kept === 1 && r.floor && r.all === 1 && r.fold && r.unfold;
+    && r.parts.length === 2 && r.special === r.parts[0] + r.parts[1] && r.picked && r.thin && r.undone && r.kept === 1 && r.floor && r.all && r.fold && r.unfold;
   if (!ok) throw new Error('cabinet totals: ' + JSON.stringify(r));
   return `${r.rows.length} rooms, ${r.inside.join(' / ')} behind the second, ${r.special} special hinges, totals as in the lists`;
 });
