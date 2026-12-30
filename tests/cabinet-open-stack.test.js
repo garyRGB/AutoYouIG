@@ -10,7 +10,7 @@ const { read, markerBlock } = require('./helpers/repo');
 const appJs = read('app.js').replace(/\r\n/g, '\n');
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, 'CAB-PARAM')
-  + '\nreturn { CAB_SPEC, CAB_TYPES, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, cabOverlap, cabFollow, cabKick, validateParts };')();
+  + '\nreturn { CAB_SPEC, CAB_TYPES, cleanCab, cabLayout, cabBoards, cabParts, cabSync, cabNew, cabOverlap, cabFollow, cabKick, validateParts, boardLid };')();
 const cab = (w, d, h, c) => ({ w, d, h, color: '#b08968', cab: c || E.cabNew() });
 
 // cabSnap lives outside the shared block (it reads the floor and ui.snap): cut it out of app.js and run it with stubs
@@ -18,11 +18,11 @@ const snapSrc = appJs.slice(appJs.indexOf('const CAB_SNAP ='), appJs.indexOf('/*
 const ui = { snap: true };
 let floor = { furn: [] };
 // eslint-disable-next-line no-new-func
-const cabSnap = new Function('ui', 'F', 'cabOverlap', 'cabKick',
+const cabSnap = new Function('ui', 'F', 'cabOverlap', 'cabKick', 'boardLid',
   'const clamp = (v, a, b) => Math.max(a, Math.min(b, v));\n'
   + "const FURN_ELEV_MAX = 500, furnElev = o => (o && +o.elev ? Math.max(-FURN_ELEV_MAX, Math.min(FURN_ELEV_MAX, +o.elev)) : 0);\n"
   + "const NO_TILT_K = new Set(['stairs', 'ramp', 'roof']), furnTilted = o => !!(o && !NO_TILT_K.has(o.k) && (+o.rx || +o.ry));\n"
-  + snapSrc + '\nreturn cabSnap;')(ui, () => floor, E.cabOverlap, E.cabKick);
+  + snapSrc + '\nreturn cabSnap;')(ui, () => floor, E.cabOverlap, E.cabKick, E.boardLid);
 const item = (id, x, y, w, d, h, extra) => Object.assign({ id, k: 'sysWard', x, y, w, d, h, rot: 0, cab: E.cabNew() }, extra || {});
 const copy = o => JSON.parse(JSON.stringify(o));
 

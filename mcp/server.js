@@ -119,10 +119,11 @@ const CATALOG = [
   { id: 'sysLowD', cat: 7, name: 'Sistem Alçak Dolap (çekmeceli)', en: 'System Low Cabinet (drawer)', w: 90, d: 40, h: 100, icon: '🗄️', k: 'rect', color: '#b08968' },
   { id: 'sysTV', cat: 7, name: 'Sistem TV Ünitesi', en: 'System TV Unit', w: 90, d: 40, h: 50, icon: '📺', k: 'rect', color: '#b08968' },
   { id: 'sysDresser', cat: 7, name: 'Sistem Şifonyer', en: 'System Dresser', w: 90, d: 50, h: 100, icon: '🗄️', k: 'rect', color: '#b08968' },
+  { id: 'sysBoard', cat: 7, name: 'Sistem Tabla / Raf', en: 'Worktop / Loose Shelf', w: 90, d: 40, h: 2.5, icon: '🪵', k: 'rect', color: '#d2b48c' },
 ];
 const BYID = Object.fromEntries(CATALOG.map(c => [c.id, c]));
 // height above the floor (cm) that wall-mounted catalogue items get by default — mirror of app.js CAT_ELEV (#61)
-const CAT_ELEV = { sysWall: 145, tvw: 80, art: 120, shelfW: 150, ac: 220, cabU: 145, wmirror: 110, sconce: 170, wallOut: 220, tableLamp: 75 };
+const CAT_ELEV = { sysWall: 145, sysBoard: 150, tvw: 80, art: 120, shelfW: 150, ac: 220, cabU: 145, wmirror: 110, sconce: 170, wallOut: 220, tableLamp: 75 };
 /* GROUND-PARAM:BEGIN — proje zemini (#147): saf JS, mcp/server.js ile birebir aynı (tests/ground-surface.test.js karşılaştırır).
    P.ground = { kind?, color?, scale?, plinth?, tp?, ci?, snap? } isteğe bağlı; yok = 'auto' (CAD'de tema rengi, gerçekçi görünümde çim: eski görünüm).
    kind: hazır yüzeyler, 'studio' (nötr açık zemin), 'none' (zemin gizli) ya da proje dokusu 'tex:<id>'. color = ton (#rrggbb),
@@ -1207,7 +1208,14 @@ for (const k of Object.keys(TPL_FINISH)) {
      wall cabinet (off the floor, not stacked) up to 1500 high has 2, tight against the top and the bottom board; any other has none up to 500 and 1 in
      the middle of the inner height up to 1500; over 1500 every cabinet has 3 (top, middle, bottom).
    - cabSync(o) rebuilds o.parts (and pbase = the item size) from cab, so the parts renderer draws the real boards in
-     2D and 3D and nothing is stretched. Items without cab are untouched. */
+     2D and 3D and nothing is stretched. Items without cab are untouched.
+   Loose board (層板 / 檯面, Gary, 2026-12-30): an item with   board: { T: 25 | 18, ol?, or?, on?, at?, was?, ow?, od?, oz? }   instead of cab.
+   - T = thickness (mm), always the height of the item. A worktop is as deep as the cabinet under it, doors included, so its front
+     edge is flush with the doors; on an open cabinet it sticks out 20 in front of the carcass, like the doors would.
+   - on = the cabinet it lies on (at = where that cabinet stood, was = the height above the floor before). Its length is that of the
+     cabinet plus ol / or (cm, overhang on the left / right) until it is pulled or typed (ow: the length is the user's own; it may
+     then run over more cabinets of the same height and the gaps between them). od / oz = own depth / own height above the floor.
+   - boardFollow keeps it on its cabinet (moved, turned, other size); cabinets stacked on the lower one stand on the board (boardLid). */
 const CAB_V = 2; // rules for newly placed cabinets
 const CAB_SPEC = { t: 18, thick: 25, mirror: 5, back: 8, backIn: 20, groove: 8, shelf: 25, gap: 3, doorOff: 2, kick: 100, bayMax: 1000, doorMax: 500, drawerH: 250, pitch: 350, dz: 750, hat: 350, rod: 50 };
 const CAB_SPEC2 = Object.assign({}, CAB_SPEC, { bodyDoors: 3, bayOpen: 1000, doorMax: 450, doorMin: 200, drawerH: 300, drawerMin: 80, finger: 20, clear: 900, inBack: 85, inSide: 25, rail: 80, railT: 18, segMin: 80 });
@@ -1540,8 +1548,9 @@ function cabParts(o, open) {
   if (parts.length > PARTS_MAX) parts = parts.slice(0, PARTS_MAX);
   return { parts, dropped: total - parts.length };
 }
-// commit / load / MCP: cab → parts; returns the item
+// commit / load / MCP: cab (or board) → parts; returns the item
 function cabSync(o) {
+  if (o && typeof o === 'object' && o.board != null) boardSync(o);
   if (!o || typeof o !== 'object' || o.cab == null) return o;
   cleanCab(o);
   o.parts = cabParts(o).parts;
@@ -1568,9 +1577,91 @@ function cabFollow(list) {
     const c = o.cab; if (!c || !c.on) continue;
     const b = by.get(c.on), ov = b && b !== o && b.cab ? cabOverlap(o, b) : null;
     if (ov == null || ov <= 0.5) { delete c.on; delete c.was; continue; }
-    const e = Math.max(-500, Math.min(500, Math.round(((+b.elev || 0) + (+b.h || 0)) * 10) / 10));
+    const e = Math.max(-500, Math.min(500, Math.round((cabTop(b) + boardLid(b, list)) * 10) / 10));
     if (e) o.elev = e; else delete o.elev;
   }
+}
+// ---- loose board (層板 / 檯面) ----
+const BOARD_T = [25, 18], BOARD_OVER = 60; // thicknesses (mm), the first one is the default; largest overhang (cm)
+function cleanBoard(o) {
+  if (!o || typeof o !== 'object' || o.board == null) return o;
+  if (o.cab != null) { delete o.board; return o; }
+  const b = typeof o.board === 'object' ? o.board : {}, q = { T: BOARD_T.includes(+b.T) ? +b.T : BOARD_T[0] };
+  for (const k of 'ol or'.split(' ')) if (partFin(b[k]) && +b[k] > 0) q[k] = Math.min(BOARD_OVER, Math.round(+b[k] * 10) / 10);
+  for (const k of ['ow', 'od', 'oz']) if (b[k] === true) q[k] = true;
+  if (typeof b.on === 'string' && b.on && b.on.length <= 64) {
+    q.on = b.on; q.was = partFin(b.was) ? Math.max(-500, Math.min(500, +b.was)) : 0;
+    if (Array.isArray(b.at) && b.at.length === 3 && b.at.every(partFin)) q.at = b.at.map(Number);
+  }
+  o.board = q;
+  return o;
+}
+function boardSync(o) {
+  cleanBoard(o); if (!o.board) return o;
+  const w = +o.w || 0, d = +o.d || 0, h = o.h = o.board.T / 10;
+  o.parts = [{ type: 'box', name: 'board', x: 0, y: 0, z: 0, w: partR(w), d: partR(d), h, color: typeof o.color === 'string' ? o.color : '#b08968' }];
+  o.pbase = { w, d, h }; o.partsV = PARTS_V;
+  return o;
+}
+const cabTop = c => Math.round(((+c.elev || 0) + (+c.h || 0)) * 10) / 10; // top of a cabinet above the floor (cm)
+const cabPose = c => [+c.x || 0, +c.y || 0, +c.rot || 0];
+// o in the plan frame of cabinet c: u along its width, v towards its front, 0,0 = its centre (o faces the same or the opposite way)
+function boardBox(o, c) {
+  const t = (+c.rot || 0) * Math.PI / 180, ux = Math.cos(t), uy = Math.sin(t), dx = (+o.x || 0) - (+c.x || 0), dy = (+o.y || 0) - (+c.y || 0), u = dx * ux + dy * uy, v = -dx * uy + dy * ux, w = (+o.w || 0) / 2, d = (+o.d || 0) / 2;
+  return { u, v, u0: u - w, u1: u + w, v0: v - d, v1: v + d };
+}
+// put o on the box u0 … u1 × v0 … v1 of the frame of c
+function boardPut(o, c, u0, u1, v0, v1) {
+  const t = (+c.rot || 0) * Math.PI / 180, ux = Math.cos(t), uy = Math.sin(t), u = (u0 + u1) / 2, v = (v0 + v1) / 2, r = x => Math.round(x * 100) / 100;
+  o.w = Math.round((u1 - u0) * 10) / 10; o.d = Math.round((v1 - v0) * 10) / 10; o.rot = +c.rot || 0;
+  o.x = r((+c.x || 0) + u * ux - v * uy); o.y = r((+c.y || 0) + u * uy + v * ux);
+}
+// the cabinets in line with c (same row: more than half of the shallower one's depth side by side) → [{ x, q: its box in the frame of c }]
+function boardRow(c, list) {
+  return list.filter(x => x.cab && !x.hidden && cabOverlap(x, c) != null).map(x => ({ x, q: boardBox(x, c) })).filter(({ x, q }) => Math.min(q.v1, c.d / 2) - Math.max(q.v0, -c.d / 2) > Math.min(+x.d || 0, +c.d || 0) / 2);
+}
+// lay board o on its cabinet: length, depth, height and place. list = the furniture of the floor
+function boardFit(o, list) {
+  const b = o.board, c = list.find(x => x.id === b.on && x.cab); if (!c) return false;
+  const B = boardBox(o, c), ol = b.ol || 0, or = b.or || 0, hw = c.w / 2, u0 = b.ow ? B.u0 + ol : -hw, u1 = b.ow ? B.u1 - or : hw, z = +o.elev || 0;
+  const row = boardRow(c, list).filter(({ q }) => Math.min(q.u1, u1) - Math.max(q.u0, u0) > 1), near = (x, h) => Math.abs(cabTop(x) - h) <= 0.5;
+  const top = Math.max(cabTop(c), ...row.filter(({ x }) => near(x, z)).map(({ x }) => cabTop(x))), on = row.filter(({ x }) => near(x, top)).map(e => e.q); // another cabinet still holds it when c gets lower
+  const v0 = Math.min(-c.d / 2, ...on.map(q => q.v0)), v1 = b.od ? v0 + o.d : Math.max(c.d / 2, ...on.map(q => q.v1));
+  const { x, y } = o; boardPut(o, c, u0 - ol, u1 + or, v0, v1);
+  if (Math.abs(o.x - x) < 0.02 && Math.abs(o.y - y) < 0.02) { o.x = x; o.y = y; } // no creeping by rounding
+  if (top) o.elev = Math.max(-500, Math.min(500, top)); else delete o.elev;
+  delete o.mount; b.at = cabPose(c);
+  return true;
+}
+// after any change: boards stay on their cabinet. A cabinet that moved takes its board along (one of a length of its own only when it then
+// lies on more cabinet than where it is: a row that moves together); a board that was moved or copied (or whose cabinet is gone) goes to
+// the cabinet of its height it covers most, else the link is dropped and it stays where it is
+function boardFollow(list) {
+  const lies = o => list.reduce((m, x) => x.cab && Math.abs(cabTop(x) - (+o.elev || 0)) <= 0.5 ? m + (cabOverlap(o, x) || 0) * Math.min(o.w * o.d, x.w * x.d) : m, 0);
+  for (const o of list) {
+    const b = o.board; if (!b || !b.on) continue;
+    let c = list.find(x => x.id === b.on && x.cab) || null;
+    const p = c && cabPose(c), moved = !!p && !!b.at && p.some((v, i) => v !== b.at[i]);
+    if (moved && b.ow) {
+      const B = boardBox(o, { x: b.at[0], y: b.at[1], rot: b.at[2], w: 0, d: 0 }), q = { w: o.w, d: o.d, elev: o.elev }; boardPut(q, c, B.u0, B.u1, B.v0, B.v1);
+      if (lies(q) > lies(o) + 1) { Object.assign(o, { x: q.x, y: q.y, rot: q.rot }); b.at = p; }
+    }
+    if (!moved || b.ow) {
+      let best = null, ov = 0.5;
+      for (const x of list) { if (!x.cab || (x !== c && Math.abs(cabTop(x) - (+o.elev || 0)) > 0.5)) continue; const v = (cabOverlap(o, x) || 0) + (x === c ? 1e-6 : 0); if (v > ov) { best = x; ov = v; } }
+      c = best;
+    }
+    if (c) { b.on = c.id; boardFit(o, list); } else { delete b.on; delete b.at; delete b.was; }
+  }
+}
+// the cabinets board o lies on, from left to right
+function boardCabs(o, list) {
+  const c = o.board && o.board.on && list.find(x => x.id === o.board.on && x.cab); if (!c) return [];
+  const B = boardBox(o, c); return boardRow(c, list).filter(({ x, q }) => Math.abs(cabTop(x) - (+o.elev || 0)) <= 0.5 && Math.min(q.u1, B.u1) - Math.max(q.u0, B.u0) > 1).sort((p, q) => p.q.u0 - q.q.u0).map(e => e.x);
+}
+// thickness (cm) of the board that lies on cabinet c, 0 = none
+function boardLid(c, list) {
+  return list.reduce((m, x) => x.board && x.board.on && (x.board.on === c.id || Math.abs((+x.elev || 0) - cabTop(c)) <= 0.5) && (cabOverlap(x, c) || 0) > 0.5 ? Math.max(m, x.board.T / 10) : m, 0);
 }
 /* CAB-PARAM:END */
 /* IFC-IMPORT:BEGIN ---------- IFC içe aktarma (Revit / ArchiCAD / BIM dışa aktarımı) ----------
@@ -4443,6 +4534,7 @@ function mkFurn(f, a) {
   }
   if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } // multi-part catalogue item
   if (CAT_CAB[def.id]) { o.cab = a.cab && typeof a.cab === 'object' ? Object.assign({ v: CAB_V }, JSON.parse(JSON.stringify(a.cab))) : cabDefault(def.id); cabSync(o); } // parametric system cabinet: boards from the size
+  if (def.id === 'sysBoard') { o.board = { T: Math.round(+o.h * 10) }; cabSync(o); } // loose board: 25 or 18 mm thick
   if (def.k === 'roof') { // parametric roof (#115, #175): same defaults as the app; elev = top of the walls (floor wall height)
     if (a.roofType != null && !ROOF_TYPES[a.roofType]) throw new Error('roofType must be one of ' + Object.keys(ROOF_TYPES).join(', '));
     if (a.rmat != null && !ROOF_MATS[a.rmat]) throw new Error('rmat must be one of ' + Object.keys(ROOF_MATS).join(', '));
@@ -5049,7 +5141,7 @@ tool('add_furniture',
     name: { type: 'string', description: 'Override the display name.' },
     w: { type: 'number', description: 'Override width (cm).' },
     d: { type: 'number', description: 'Override depth (cm).' },
-    h: { type: 'number', description: 'Override height (cm, 3D).' },
+    h: { type: 'number', description: 'Override height (cm, 3D). sysBoard (loose board: worktop on a system cabinet or shelf): its thickness, 2.5 or 1.8; as a worktop give it the x / y / rot, the depth and the summed width of the cabinets and elev = their top.' },
     color: { type: 'string', description: 'Override color (#hex).' },
     elev: { type: 'number', description: 'Height above the floor in cm (-500..500; negative = below the floor), for wall-mounted items (TV, cabinet, mirror, shelf). Wall items (tvw, art, shelfW, ac, cabU, wmirror) default to a typical height; everything else defaults to 0. A roof defaults to the floor wall height (top of the walls).' },
     roofType: { type: 'string', enum: Object.keys(ROOF_TYPES), description: 'catalogId "roof" only: flat | gable | hip | shed. Default gable. w × d = footprint at the wall line (the eaves overhang it); h is derived.' },
@@ -5421,6 +5513,7 @@ tool('update_object',
     if (found.kind === 'room' || found.kind === 'slab' || found.kind === 'void') parsePts(found.o.pts, 3, 'pts');
     if (found.kind === 'draft') { parsePts(found.o.pts, found.o.shape === 'arc' ? 3 : 2, 'pts'); if (!DRAFT_SHAPES.includes(found.o.shape)) found.o.shape = 'pline'; }
     if (found.kind === 'furn' && 'parts' in props) cleanParts(found.o);
+    if (found.kind === 'furn' && found.o.board && typeof found.o.board === 'object') { if ('h' in props && !('board' in props)) found.o.board.T = Math.round(+props.h * 10); if ('parts' in props && !('board' in props)) delete found.o.board; } // loose board: h = its thickness; own parts end it
     if (found.kind === 'furn' && found.o.cab != null && 'parts' in props && !('cab' in props)) delete found.o.cab; // own parts: no longer parametric
     if (found.kind === 'furn') cabSync(found.o); // parametric cabinet: boards follow w/d/h and cab
     if (found.kind === 'furn') {

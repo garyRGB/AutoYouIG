@@ -99,7 +99,7 @@ test('cabSync: parts are the real boards at the item size (no stretching), valid
 test('app wiring: catalogue, commit, panel, studio confirm, presets, dresser drawers every 30 cm', () => {
   assert.match(appJs, /const CAT_CAB = \{ sysWard: \{ bays: \[\{ t: 'hang' \}\] \}/);
   assert.match(appJs, /if \(CAT_CAB\[def\.id\] && o\.cab == null\) o\.cab = cabDefault\(def\.id\);/);
-  assert.match(appJs, /for \(const o of fl\.furn\) if \(o\.cab\) cabSync\(o\);[^\n]*\n  const s = JSON\.stringify\(P\);/, 'commit reworks cabinets before the snapshot');
+  assert.match(appJs, /for \(const o of fl\.furn\) if \(o\.cab \|\| o\.board\) cabSync\(o\);[^\n]*\n  const s = JSON\.stringify\(P\);/, 'commit reworks cabinets before the snapshot');
   assert.match(appJs, /if \(o\.cab && n === 1\) h \+= cabPanelHtml\(o\);/);
   assert.match(appJs, /if \(k === 'cab'\) \{/);
   assert.match(appJs, /if \(a === 'cabauto' \|\| a === 'cabon'\)/);
