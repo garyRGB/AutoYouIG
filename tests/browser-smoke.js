@@ -4867,13 +4867,17 @@ check('system cabinet totals in the project panel: rooms, numbers, hinges, floor
     out.same = T.every((l, i) => text(sub[i]) === l.name && num(sub[i]) === l.more[0]) && H.every(l => qa('.stat').some(e => text(e).startsWith(l.name) && num(e) === l.qty));
     out.special = num(qa('.stat').find(e => text(e) === 'Special hinges')); out.parts = H.filter(l => /Half-overlay|Thick/.test(l.name)).map(l => l.qty);
     qa('.cabrows .stat')[1].click(); out.picked = sel.join() === c.id; const s = q('[data-p="thick"]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); out.thin = !('thick' in c.cab); undo(); out.undone = P.floors[0].furn.some(o => o.cab && o.cab.thick === 1);
+    sel = [c.id]; refresh(); const set = (e, v) => { e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, stats = () => qa('.stat').map(e => e.textContent); // 18 board + 5 mirror: sizes and a price of their own
+    set(q('[data-p="thick"]'), '2'); out.m1 = F().furn.find(o => o.id === c.id).cab.thick === 2 && stats().some(t => t === 'Door mirror 2400 × 447.8 × 5 mm4 panes'); sel = []; refresh();
+    out.m2 = stats().filter(t => /panes/.test(t)); set(q('[data-p="mirror:5"]'), '60'); out.m3 = stats().find(t => /^Amount/.test(t)); const ml = qtyLines(P, [F()]).sections.find(s => s.id === 'mirror').lines; out.m4 = ml.length + '|' + ml[0].qty + '|' + qtyPrice(P, ml[0].key);
+    out.m5 = QTY_TABS.cut.list().groups.at(-1).lines.map(l => [l.spec, l.qty, l.note].join('|')).join(); set(q('[data-p="mirror:5"]'), ''); out.m6 = !P.qty; undo(); undo(); undo(); out.m7 = !P.qty && F().furn.find(o => o.id === c.id).cab.thick === 1;
     sel = []; refresh(); out.kept = qa('.cabrows').length; q('[data-act="cabgo"][data-fl="1"]').click(); out.floor = fi === 1 && sel.join() === d.id; fi = 0; sel = []; refresh();
     q('[data-act="cabcut"]').click(); out.all = ui.qtyAll && !!document.querySelector('#modal table.qty') && [...document.querySelectorAll('#modal table.qty td')].some(t => /fronts 25 mm/.test(t.textContent)); closeModal(); ui.qtyAll = false; ui.qtyTab = '';
     const tick = () => new Promise(res => setTimeout(res, 30)); sec().open = false; await tick(); refresh(); out.fold = !sec().open; sec().open = true; await tick(); refresh(); out.unfold = sec().open && !/cab/.test(localStorage.getItem('fp_props_sec') || ''); ui.cabRooms = null;
     return out;
   })()`);
   const ok = r.none && r.open && r.rows.length === 3 && /Hall \(A\)$/.test(r.rows[0]) && /Bed \(2 cabinets\)$/.test(r.rows[1]) && /Not in a room \(E\)$/.test(r.rows[2]) && r.closed === 0 && r.inside.join('|') === 'B|C, D' && r.cai && r.same
-    && r.parts.length === 2 && r.special === r.parts[0] + r.parts[1] && r.picked && r.thin && r.undone && r.kept === 1 && r.floor && r.all && r.fold && r.unfold;
+    && r.parts.length === 2 && r.special === r.parts[0] + r.parts[1] && r.picked && r.thin && r.undone && r.kept === 1 && r.floor && r.all && r.m1 && r.m2.join('/') === 'C, D 2400 × 447.8 × 5 mm4 panes/Door mirror 5 mm4 panes · 46.8 cai' && r.m3 === 'Amount2,808' && r.m4 === '1|46.8|60' && r.m5 === '2400 × 447.8 × 5 mm|4|C, D' && r.m6 && r.m7 && r.fold && r.unfold;
   if (!ok) throw new Error('cabinet totals: ' + JSON.stringify(r));
   return `${r.rows.length} rooms, ${r.inside.join(' / ')} behind the second, ${r.special} special hinges, totals as in the lists`;
 });

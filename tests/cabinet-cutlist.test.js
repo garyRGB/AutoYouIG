@@ -10,7 +10,7 @@ const appJs = read('app.js').replace(/\r\n/g, '\n');
 const line = re => { const m = appJs.match(re); assert.ok(m, 'missing ' + re); return m[0]; };
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + markerBlock(appJs, 'CAB-PARAM') + markerBlock(appJs, 'CAB-CUT') + '\n' + line(/^const CAT_CAB = .*$/m) + '\n' + line(/^const cabDefault = .*$/m)
-  + '\nreturn { CAB_CUT, CAT_CAB, cabLayout, cabBoards, cabDefault, cabCut, cabCai, cabBand, cabCaiSum };')();
+  + '\nreturn { CAB_CUT, CAT_CAB, cabLayout, cabBoards, cabDefault, cabCut, cabCai, cabBand, cabCaiSum, cabMirrors, cabParts };')();
 const card = (id, w, d, h, extra) => Object.assign({ w, d, h, cab: E.cabDefault(id) }, extra || {});
 const r1 = v => Math.round(v * 10) / 10, of = (rows, kind) => rows.filter(r => r.kind === kind).map(r => [r.L, r.W, r.n]);
 const pcs = rows => rows.reduce((s, r) => s + r.n, 0);
@@ -107,4 +107,22 @@ test('thick doors (cab.thick): 25 boards, the carcass 7 shallower, the item as d
   assert.deepStrictEqual(E.cabCaiSum(E.cabCut(d)).map(x => x.cls), ['body8', 'body18', 'body25', 'front18', 'front25']);
   const [e, f] = pair('sysDresser');
   assert.deepStrictEqual(E.cabCut(f), E.cabCut(e), 'no doors, nothing changes');
+});
+
+test('thick doors with a mirror (cab.thick = 2): 18 boards, the 5 mm mirror listed apart, the carcass 5 shallower', () => {
+  const mk = (id, thick, w = 90) => { const o = { w, d: 60, h: 250, cab: E.cabDefault(id) }; if (thick) o.cab.thick = thick; return o; };
+  const a = mk('sysWard'), b = mk('sysWard', 2), rows = (o, k) => E.cabCut(o).filter(r => r.kind === k).map(r => [r.L, r.W, r.T, r.n, r.cls].join(' ')), mir = o => E.cabMirrors(o).map(r => [r.body, r.L, r.W, r.T, r.n].join(' '));
+  assert.deepStrictEqual([rows(b, 'door'), rows(b, 'side'), rows(b, 'mirror')], [['2400 448.5 18 2 front18'], ['2400 575 18 2 body18'], []]);
+  assert.deepStrictEqual([mir(a), mir(mk('sysWard', 1)), mir(b)], [[], [], ['0 2400 448.5 5 2']], 'as large as the door');
+  assert.strictEqual(Math.round(E.cabMirrors(b).reduce((s, r) => s + E.cabCai(r), 0) * 10) / 10, 23.4);
+  assert.deepStrictEqual(mir(mk('sysWard', 2, 270)), ['0 2400 447.5 5 3', '1 2400 447.5 5 3'], 'per body');
+  assert.deepStrictEqual([mir(mk('sysDresser', 2)), E.cabCut(mk('sysDresser', 2))], [[], E.cabCut(mk('sysDresser'))], 'drawer fronts have no mirror');
+  for (const open of [false, true]) {
+    const B = E.cabBoards(b, open), D = B.filter(x => x.kind === 'door'), M = B.filter(x => x.kind === 'mirror');
+    assert.deepStrictEqual([D.length, M.length], [2, 2]);
+    if (!open) assert.ok(M.every((m, i) => m.y1 === 300 && m.y0 === D[i].y1 && m.x0 === D[i].x0 && m.x1 === D[i].x1), 'on the outer face, inside the depth of the item');
+    else assert.ok(M.every((m, i) => (m.x1 === D[i].x0 || m.x0 === D[i].x1) && Math.abs(m.x0 + m.x1) > Math.abs(D[i].x0 + D[i].x1) && m.y0 === D[i].y0 && m.y1 === D[i].y1), 'an open door shows it on the side away from the bay');
+  }
+  const p = E.cabParts(b).parts.filter(x => x.mat === 'mirror');
+  assert.deepStrictEqual(p.map(x => [x.name, x.d]), [['mirror 1', 0.5], ['mirror 1', 0.5]]);
 });
