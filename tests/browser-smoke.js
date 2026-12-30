@@ -5158,6 +5158,28 @@ check('system cabinet: entry cabinet in sections, height / position / hinge / ad
   return r.def + ' / ' + r.z;
 });
 
+check('system cabinet: type menu has two entries, drawers and 0 doors in their own fields, catalogue types show as text, undo', async page => {
+  const r = await page.evaluate(`(() => {
+    closeModal(); if (ui.view3d) show3D(false); loadProject(newProject());
+    const add = (id, x, w) => { const o = mkFurn(BYID[id], x, 200, 0); if (w) o.w = w; F().furn.push(o); commit(); sel = [o.id]; refresh(); return () => F().furn.find(f => f.id === o.id); };
+    const q = (s, i) => document.querySelector('#props [data-k="cab"][data-p="' + s + '"][data-i="' + (i || 0) + '"]');
+    const set = (s, v, i) => { const el = q(s, i); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const opts = (s, i) => q(s, i) ? [...q(s, i).options].map(x => x.value || '-').join(' ') + '=' + (q(s, i).value || '-') : 'none', ks = it => cabLayout(it()).bays.map(b => b.t + b.door).join(' ');
+    const fill = it => it().parts.filter(p => p.name.startsWith('filler')).map(p => p.name + ':' + p.w).join(' '), out = {};
+    const w = add('sysWard', 200, 135); out.menu = opts('t', 0) + ' | ' + opts('t', 1); out.dr = opts('dr', 1);
+    set('dr', 'in', 1); out.inn = ks(w) + ' ' + fill(w) + ' ' + opts('t', 1); undo(); out.undo = ks(w);
+    set('t', 'hang', 1); out.rod = ks(w);
+    const p = add('sysOpen', 500, 90); out.open = opts('t') + ' ' + q('door').value; set('door', '2'); out.doors = ks(p); set('door', '0'); out.shut = ks(p) + ' ' + JSON.stringify(p().cab.bays);
+    document.querySelector('#props [data-act="cabauto"][data-f="door"]').click(); out.auto = ks(p);
+    add('sysLowD', 700); out.low = opts('t') + ' ' + opts('dr');
+    for (const id of ['sysDresser', 'sysTV', 'sysEntry']) { add(id, 900); out[id] = opts('t') + ' ' + !!document.querySelector('#props .cabp').textContent.match(/Dresser|Sections|Şifonyer|Bölmeli|斗櫃|分段/); }
+    sel = []; refresh(); return out;
+  })()`);
+  const want = { menu: 'hang shelf=hang | hang shelf=shelf', dr: '- out in=-', inn: 'hang2 drawer1 filler 2:2.5 hang shelf=shelf', undo: 'hang2 shelf1', rod: 'hang2 hang1', open: 'hang shelf=shelf 0', doors: 'shelf2', shut: 'open0 [{"t":"open"}]', auto: 'shelf2', low: 'hang shelf=shelf - out in=out', sysDresser: 'none true', sysTV: 'none true', sysEntry: 'none true' };
+  if (JSON.stringify(r) !== JSON.stringify(want)) throw new Error('type menu: ' + JSON.stringify(r));
+  return r.menu + ' / ' + r.inn;
+});
+
 check('library fold: handle hides it, the stage widens around the same centre, remembered after a reload, Furniture tool unfolds', async page => {
   const state = `(() => { const c = view2DCenter(), w = s => Math.round(document.querySelector(s).getBoundingClientRect().width); return { fold: document.body.classList.contains('lib-fold'), lib: w('#lib'), tools: w('#tools'), stage: w('#stage'), cx: Math.round(c.x), exp: document.querySelector('#libFold').getAttribute('aria-expanded') }; })()`;
   await page.evaluate(`(() => { closeModal(); if (ui.view3d) show3D(false); if (ui.viewElev) showElev(false); addRectWalls(0, 0, 400, 300); commit(); fit(); })()`);

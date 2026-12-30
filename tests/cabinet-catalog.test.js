@@ -109,7 +109,7 @@ test('app wiring: cards start with their own cab, panel controls, open button fo
   assert.match(appJs, /if \(CAT_CAB\[def\.id\] && o\.cab == null\) o\.cab = cabDefault\(def\.id\);/);
   assert.match(appJs, /o\.cab = cabDefault\('sysWard'\)/, 'an old system wardrobe becomes parametric with the card layout');
   assert.match(appJs, /data-p="nr"/); assert.match(appJs, /data-p="dtop"/);
-  assert.match(appJs, /else if \(p === 'nr'\)/); assert.match(appJs, /else if \(p === 'dtop'\)/);
+  assert.match(appJs, /if \(p === 'nr'\)/); assert.match(appJs, /else if \(p === 'dtop'\)/);
   assert.match(appJs, /const cabHasDoors = o => [^\n]*q\.fronts\.length > 0/, 'drawer-only cabinets can be opened too');
   const zh = read('i18n-zh.js');
   for (const s of ['Hanging rods', 'Drawers on top', 'Open the drawers', 'Close the drawers', 'Drawers opened', 'Drawers closed']) assert.ok(zh.includes(JSON.stringify(s) + ':'), 'zh entry for ' + s);
