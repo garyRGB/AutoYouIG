@@ -75,11 +75,12 @@ test('inner drawers: only doors outside; fronts set back 85 with a 25 fixed boar
   assert.ok(fr(top, 'door').every(f => f[1] === 800) && top.fronts.find(f => f.in).z1 === 879, 'also for drawers on top of a low cabinet');
 });
 
-test('drawer frame: a 25 board on each side under the fixed board, only for inner drawers behind doors', () => {
-  const o = cab(90, 60, 250, [{ t: 'hang', dr: 'in' }]), q = E.cabLayout(o).bays[0], B = E.cabBoards(o), fx = B.filter(b => b.kind === 'filler'), top = B.find(b => b.kind === 'divider');
+test('drawer frame: a 25 board on each side and an 18 board across them, only for inner drawers behind doors', () => {
+  const o = cab(90, 60, 250, [{ t: 'hang', dr: 'in' }]), q = E.cabLayout(o).bays[0], B = E.cabBoards(o), fx = B.filter(b => b.kind === 'filler'), top = B.find(b => b.kind === 'frameTop');
   assert.deepStrictEqual(q.frame, q.in);
-  assert.deepStrictEqual(fx.map(b => [b.T, b.x0, b.x1, b.z0, b.z1]), [[25, -432, -407, 118, q.div], [25, 407, 432, 118, q.div]], 'from the bottom board to the fixed board');
+  assert.deepStrictEqual(fx.map(b => [b.T, b.x0, b.x1, b.z0, b.z1]), [[25, -432, -407, 118, q.div], [25, 407, 432, 118, q.div]], 'from the bottom board to the crosspiece');
   assert.ok(top.T === 18 && top.z0 === q.div && fx.every(b => b.y0 === top.y0 && b.y1 === 215), 'set back 85 with the drawers');
+  assert.ok(!B.some(b => b.kind === 'divider') && top.x0 === -432 && top.x1 === 432, 'it lies on both, in place of a fixed board');
   assert.ok(E.cabBoards(o, true).filter(b => b.kind === 'box').every(b => b.x0 >= -407 && b.x1 <= 407), 'the boxes run inside the frame');
   E.cabSync(o); assert.ok(E.validateParts(o).ok);
   const n = (id, w, d, h) => E.cabBoards(card(id, w, d, h)).filter(b => b.kind === 'filler').length;

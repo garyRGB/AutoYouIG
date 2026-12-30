@@ -63,7 +63,7 @@ test('hanging rod = cabinet width − 50 (side board 20, socket 5 on each side),
   assert.deepStrictEqual([list(card('sysWard', 90, 60, 250))['rod@850'], list(card('sysWard', 90, 60, 250)).socket], [2, 4]);
 });
 
-test('shelves: 4 per shelf, 6 when deeper than 65 cm; the board on a drawer frame is joined with KD', () => {
+test('shelves: 4 per shelf, 6 when deeper than 65 cm; the crosspiece of a drawer frame is none', () => {
   const o = d => cab(90, d, 210, [{ t: 'open', ns: 5 }]);
   assert.deepStrictEqual([60, 69, 70].map(d => list(o(d)).pin), [20, 20, 30], 'shelf depth = cabinet depth − 48');
   const fix = d => list(card('sysWard', 90, d, 250)).fix;
@@ -101,7 +101,7 @@ test('every card, old and new rules: whole positive counts, bodies kept apart', 
     assert.strictEqual(new Set(H.rows.map(r => r.body)).size, Y.nb);
     const C = E.cabCut(o), pcs = k => C.filter(r => r.kind === k).reduce((s, r) => s + r.n, 0), n = i => H.rows.filter(r => r.id === i).reduce((s, r) => s + r.n, 0);
     assert.strictEqual(n('pin'), 4 * pcs('shelf'), `${id} ${w} v${v}: shelves of the board list`);
-    assert.strictEqual(n('fix'), 4 * (pcs('hat') + pcs('divider') - pcs('filler') / 2), `${id} ${w} v${v}: fixed shelves of the board list`);
+    assert.strictEqual(n('fix'), 4 * (pcs('hat') + pcs('divider')), `${id} ${w} v${v}: fixed shelves of the board list`);
   }
 });
 

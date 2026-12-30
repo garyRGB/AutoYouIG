@@ -1189,7 +1189,8 @@ for (const k of Object.keys(TPL_FINISH)) {
      out = the fronts show, doors above (外抽). in = full-height doors in front, the drawer fronts set back 85 from the
      outer face of the doors (內抽). dz is not used: the zone follows from the heights.
    - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29 / 30): only inner drawers that meet hinges have one, i.e. dr = 'in' behind doors:
-     a 25 board on each side, thick enough to clear the hinges, under the 18 fixed board above them, set back with the drawers.
+     a 25 board on each side (kind filler), thick enough to clear the hinges, set back with the drawers, and an 18 board across them
+     (kind frameTop), joined to the two with KD fittings, so it is no fixed shelf.
      q.frame = [bottom, top] of the side boards, null = no frame: outer drawers and bays without a door run on the cabinet itself.
    - t = seg (分段, Gary, 2026-12-29: 玄關高櫃): segs = [{ k: door | drawer | open, h?, hg?, ns? }, …] from the top down to the
      kick board. h = height in mm of that section (absent = it takes what is left, shared equally); hg = hinge side of its
@@ -1485,7 +1486,7 @@ function cabBoards(o, open) {
     if (q.first) for (const rz of Y.rails) add('rail', q.i, S.railT, b1 - b0, S.rail, b0, b1, yb, yb + S.railT, rz, rz + S.rail);
     if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
     if (q.segs) for (const dz of q.segs.divs) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, dz, dz + S.t);
-    if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
+    if (q.div != null) add(q.frame ? 'frameTop' : 'divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) {
       for (const hz of [q.hat, ...q.fix]) add('hat', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, hz, hz + S.shelf);
       for (const rz of q.rods) add('rod', q.i, 25, iw, 25, a, z, (ys + yf) / 2 - 12.5, (ys + yf) / 2 + 12.5, rz - 12.5, rz + 12.5);

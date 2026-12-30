@@ -2045,6 +2045,7 @@ globalThis.I18N_ZH = {
   "Cabinet door": "門片",
   "Drawer face": "抽頭",
   "Drawer frame side": "抽屜框直板",
+  "Drawer frame crosspiece": "抽屜框橫板",
   "Drawer box side": "抽箱側板",
   "Drawer box front / back": "抽箱前後板",
   "Drawer box bottom": "抽箱底板",

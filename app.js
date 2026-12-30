@@ -4302,7 +4302,8 @@ for (const k of Object.keys(TPL_FINISH)) {
      out = the fronts show, doors above (外抽). in = full-height doors in front, the drawer fronts set back 85 from the
      outer face of the doors (內抽). dz is not used: the zone follows from the heights.
    - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29 / 30): only inner drawers that meet hinges have one, i.e. dr = 'in' behind doors:
-     a 25 board on each side, thick enough to clear the hinges, under the 18 fixed board above them, set back with the drawers.
+     a 25 board on each side (kind filler), thick enough to clear the hinges, set back with the drawers, and an 18 board across them
+     (kind frameTop), joined to the two with KD fittings, so it is no fixed shelf.
      q.frame = [bottom, top] of the side boards, null = no frame: outer drawers and bays without a door run on the cabinet itself.
    - t = seg (分段, Gary, 2026-12-29: 玄關高櫃): segs = [{ k: door | drawer | open, h?, hg?, ns? }, …] from the top down to the
      kick board. h = height in mm of that section (absent = it takes what is left, shared equally); hg = hinge side of its
@@ -4598,7 +4599,7 @@ function cabBoards(o, open) {
     if (q.first) for (const rz of Y.rails) add('rail', q.i, S.railT, b1 - b0, S.rail, b0, b1, yb, yb + S.railT, rz, rz + S.rail);
     if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
     if (q.segs) for (const dz of q.segs.divs) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, dz, dz + S.t);
-    if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
+    if (q.div != null) add(q.frame ? 'frameTop' : 'divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) {
       for (const hz of [q.hat, ...q.fix]) add('hat', q.i, S.shelf, iw, yf - ys, a, z, ys, yf, hz, hz + S.shelf);
       for (const rz of q.rods) add('rod', q.i, 25, iw, 25, a, z, (ys + yf) / 2 - 12.5, (ys + yf) / 2 + 12.5, rz - 12.5, rz + 12.5);
@@ -4678,7 +4679,7 @@ function cabFollow(list) {
      drawer bottoms none. el / ew = how many of the two long / short edges are banded.
    - An adjustable shelf is 2 mm narrower than the clear width.
    - A drawer = a box of four boards and a bottom, covered by its front, as deep as the open drawer in 3D. Inner drawers
-     behind doors run in the drawer frame (kind filler: 25 boards on both sides, under the fixed board).
+     behind doors run in the drawer frame (kinds filler and frameTop: 25 boards on both sides, an 18 board across them).
    - The raw board is 2800 × 2070 with the grain along 2800, so the grain follows the long side of every board; big = a board that
      does not fit on one raw board.
    - Counted in 才 (303 × 303 mm) per class: carcass or front, and thickness. min = the least a small board is charged for. */
@@ -4724,7 +4725,7 @@ function cabCaiSum(rows) {
    - Hanging rod = clear width − 14: a side board counts as 20, 5 for the socket on each side; two sockets per rod.
    - Every adjustable shelf has 4 shelf pins, every fixed shelf 4 connectors; shelves deeper than 650: 6.
    - Every joint = 2 cam fittings (KD) + 2 dowels, 3 in a cabinet deeper than 700: top and bottom board (2 ends each), middle board
-     (2 ends), the two corners of a drawer frame (its top board needs no connectors then). A back rail has 1 of each at both ends.
+     (2 ends), the two corners of a drawer frame (its crosspiece is no fixed shelf, so no connectors). A back rail has 1 of each at both ends.
    - 4 feet per body, 2 more under a middle board; none without a kick board.
    - Not counted, there is no rule yet: how frame sides, kick board and drawer boxes are fixed; pulls; spares. */
 const CAB_HW = { rod: 14, shelfDeep: 650, jointDeep: 700, near: 5, doorMax: 2400, slide: [250, 600] };
@@ -17987,7 +17988,7 @@ function cabHwData(proj, floors) {
 const cabCutName = k => ({
   side: L('Yan levha', 'Side board'), mid: L('Orta dikme', 'Middle board'), top: L('Üst levha', 'Top board'), bottom: L('Alt levha', 'Bottom board'), back: L('Arkalık', 'Back board'),
   rail: L('Arka kuşak', 'Back rail'), divider: L('Sabit raf', 'Fixed shelf'), hat: L('Sabit raf', 'Fixed shelf'), shelf: L('Hareketli raf', 'Adjustable shelf'), door: L('Kapak', 'Cabinet door'),
-  drawer: L('Çekmece önü', 'Drawer face'), kick: L('Süpürgelik', 'Kick board'), filler: L('Çekmece çerçevesi yanı', 'Drawer frame side'), boxSide: L('Çekmece kutusu yanı', 'Drawer box side'),
+  drawer: L('Çekmece önü', 'Drawer face'), kick: L('Süpürgelik', 'Kick board'), filler: L('Çekmece çerçevesi yanı', 'Drawer frame side'), frameTop: L('Çekmece çerçevesi üstü', 'Drawer frame crosspiece'), boxSide: L('Çekmece kutusu yanı', 'Drawer box side'),
   boxEnd: L('Çekmece kutusu ön / arka', 'Drawer box front / back'), boxBottom: L('Çekmece kutusu altı', 'Drawer box bottom'),
 })[k] || k;
 const cabCutBand = r => r.el && r.ew ? L('4 kenar bantlı', '4 edges banded') : r.el ? L('Yalnız uzun kenarlar bantlı', 'Only the long edges banded') : r.ew ? L('Yalnız kısa kenarlar bantlı', 'Only the short edges banded') : L('Bantsız', 'No edge banding');

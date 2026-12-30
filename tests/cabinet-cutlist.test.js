@@ -46,6 +46,7 @@ test('inner drawers behind doors: two 25 frame boards, banded all round, the box
   const o = card('sysWardD', 90, 60, 250); o.cab.bays[0].dr = 'in';
   const R = E.cabCut(o), q = E.cabLayout(o).bays[0];
   assert.deepStrictEqual(R.filter(r => r.kind === 'filler').map(r => [r.T, r.L, r.W, r.n, r.el, r.ew]), [[25, q.div - 118, 487, 2, 2, 2]]);
+  assert.deepStrictEqual(R.filter(r => r.kind === 'frameTop').map(r => [r.T, r.L, r.W, r.n, r.el, r.ew]), [[18, 864, 552, 1, 2, 2]], 'the crosspiece is no fixed shelf: four edges');
   assert.deepStrictEqual([...new Set(of(R, 'boxEnd').map(r => r[0]))], [752]);
 });
 
