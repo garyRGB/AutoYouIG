@@ -94,3 +94,17 @@ test('bodies are kept apart; nothing gets lost; a board larger than a raw board 
   assert.ok(!wide.some(r => r.big), 'a 270 kick board comes out of one 280 board');
   assert.deepStrictEqual(E.cabCut(card('sysWard', 300, 60, 250)).filter(r => r.big).map(r => r.kind), ['kick']);
 });
+
+test('thick doors (cab.thick): 25 boards, the carcass 7 shallower, the item as deep as before; drawer fronts stay 18', () => {
+  const pair = id => [false, true].map(on => { const o = { w: 90, d: 60, h: 250, cab: E.cabDefault(id) }; if (on) o.cab.thick = 1; return o; });
+  const [a, b] = pair('sysWard'), rows = (o, k) => E.cabCut(o).filter(r => r.kind === k).map(r => [r.L, r.W, r.T, r.n, r.cls].join(' '));
+  assert.deepStrictEqual([rows(a, 'door'), rows(b, 'door')], [['2400 448.5 18 2 front18'], ['2400 448.5 25 2 front25']]);
+  assert.deepStrictEqual([rows(a, 'side'), rows(b, 'side')], [['2400 580 18 2 body18'], ['2400 573 18 2 body18']]);
+  const front = (o, open) => Math.max(...E.cabBoards(o, open).filter(x => x.kind === 'door').map(x => open ? x.x1 - x.x0 : x.y1));
+  assert.deepStrictEqual([front(a), front(b), front(a, true), front(b, true)], [300, 300, 18, 25], 'the same outer face, 25 thick when open');
+  const [c, d] = pair('sysWardD');
+  assert.deepStrictEqual([rows(d, 'drawer'), rows(c, 'drawer')].map(x => x.every(s => s.endsWith('front18'))), [true, true]);
+  assert.deepStrictEqual(E.cabCaiSum(E.cabCut(d)).map(x => x.cls), ['body8', 'body18', 'body25', 'front18', 'front25']);
+  const [e, f] = pair('sysDresser');
+  assert.deepStrictEqual(E.cabCut(f), E.cabCut(e), 'no doors, nothing changes');
+});
