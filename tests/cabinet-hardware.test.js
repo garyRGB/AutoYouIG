@@ -45,8 +45,12 @@ test('thick doors take thick-door hinges, one more from 2400 mm up', () => {
   assert.strictEqual(list(thick('sysWard', 90, 60, 249)).hingeT, 8, 'below 2400 as usual');
   assert.strictEqual(list(thick('sysWard', 90, 60, 250), { L: true }).limiter, 2, 'half of 5, 2 at most');
   assert.deepStrictEqual(E.cabHw(thick('sysWard', 90, 60, 260)).warn, [{ body: 0, k: 'door', v: 2500, n: 5 }]);
+  for (const [id, w, d, h] of [['sysWard', 90, 60, 250], ['sysWard', 135, 60, 250], ['sysWardD', 135, 60, 250], ['sysLow', 90, 40, 100]]) {
+    const a = thick(id, w, d, h), b = card(id, w, d, h); b.cab.thick = 2;
+    assert.deepStrictEqual(list(b, { L: true, R: true }), list(a, { L: true, R: true }), `${id}: 18 + 5 mirror takes the same hardware as a 25 board`);
+  }
   assert.deepStrictEqual(E.CAB_HW_SPECIAL, E.CAB_HW_IDS.filter(id => id.startsWith('hinge') && id !== 'hinge6'), 'every hinge but the 六分 one is special');
-  for (const [v, want] of [[1, 1], [true, 1], [0, undefined], ['1', undefined], [2, undefined]]) assert.strictEqual(E.cleanCab({ cab: { v: 2, bays: [], thick: v } }).cab.thick, want, String(v));
+  for (const [v, want] of [[1, 1], [true, 1], [2, 2], [0, undefined], ['1', undefined], ['2', undefined], [3, undefined]]) assert.strictEqual(E.cleanCab({ cab: { v: 2, bays: [], thick: v } }).cab.thick, want, String(v));
 });
 
 test('angle limiters: half the hinges, 2 at most, only for a door hinged at a wall', () => {

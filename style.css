@@ -1080,7 +1080,7 @@ body.props-fold #propsFold.on { color: var(--accent); border-color: var(--accent
 #props .stat.cabroom[aria-expanded=true] span::before { transform: rotate(45deg); top: 0.3em; }
 #props .cabrows { background: var(--panel-hover); }
 #props .cabrows .stat { padding: 5px 0 5px 14px; }
-#props .cabrows i { font-style: normal; font-weight: 700; color: var(--accent); margin-right: 4px; }
+#props .cabrows i, #props .stat.sub i { font-style: normal; font-weight: 700; color: var(--accent); margin-right: 4px; }
 #props .cabrows small { display: block; font-size: 11px; opacity: 0.85; }
 #props .stat b { white-space: nowrap; }
 #props .stat.cabtot span { color: var(--text); font-weight: 700; }
