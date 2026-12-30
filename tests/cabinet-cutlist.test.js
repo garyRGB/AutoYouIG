@@ -1,5 +1,5 @@
 /* Boards of the system cabinets for a rough budget (CAB-CUT, Gary, 2026-12-29): finished sizes and counts per body, edge
-   banding on all four edges with three exceptions, adjustable shelves 2 mm narrower, a wooden box behind every drawer
+   banding on all four edges with a few exceptions, adjustable shelves 2 mm narrower, a wooden box behind every drawer
    front, 才 (303 × 303 mm) per price class. */
 'use strict';
 const test = require('node:test');
@@ -55,10 +55,10 @@ test('a drawer box is as deep as its slides: at least 10 left at the back, then 
   assert.strictEqual(d(60, 'in'), 450);
 });
 
-test('edge banding: four edges; back rails not on the ends, fixed shelves not left / right, backs none', () => {
+test('edge banding: four edges; back rails and kick boards not on the ends, fixed shelves not left / right, backs none', () => {
   const R = E.cabCut(card('sysWardD', 135, 60, 250)), e = kind => [...new Set(R.filter(r => r.kind === kind).map(r => `${r.el}${r.ew}`))].join();
-  for (const k of ['side', 'mid', 'top', 'bottom', 'shelf', 'door', 'drawer', 'kick', 'boxSide', 'boxEnd']) assert.strictEqual(e(k), '22', k);
-  assert.deepStrictEqual(['rail', 'hat', 'divider', 'back', 'boxBottom'].map(e), ['20', '20', '20', '00', '00']);
+  for (const k of ['side', 'mid', 'top', 'bottom', 'shelf', 'door', 'drawer', 'boxSide', 'boxEnd']) assert.strictEqual(e(k), '22', k);
+  assert.deepStrictEqual(['rail', 'kick', 'hat', 'divider', 'back', 'boxBottom'].map(e), ['20', '20', '20', '20', '00', '00']);
   // a fixed shelf deeper than wide: its long sides are the left and right ones, so only the short ones are banded
   const n = E.cabCut(card('sysEntry', 30, 40, 250)).find(r => r.kind === 'divider');
   assert.deepStrictEqual([n.L, n.W, n.el, n.ew], [352, 264, 0, 2]);

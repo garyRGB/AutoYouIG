@@ -4674,7 +4674,7 @@ function cabFollow(list) {
    Pure functions on top of the CAB-PARAM block; nothing is stored. Rules (Gary, 2026-12-29):
    - cabCut(o) → one line per different board of one body (櫃體): { body (-1 = the whole cabinet: the kick board), kind, T, L, W, n,
      el, ew, cls, big }. L × W (mm) = the finished size, the long side first, doors and drawers closed. Hanging rods are hardware.
-   - Edge banding: all four edges; back rails not on their two short ends, fixed shelves not on the left and right ends, backs and
+   - Edge banding: all four edges; back rails and kick boards not on their two short ends, fixed shelves not on the left and right ends, backs and
      drawer bottoms none. el / ew = how many of the two long / short edges are banded.
    - An adjustable shelf is 2 mm narrower than the clear width.
    - A drawer = a box of four boards and a bottom, covered by its front, as deep as the open drawer in 3D. Inner drawers
@@ -4693,7 +4693,7 @@ function cabCut(o) {
   };
   for (const b of cabBoards(o)) {
     if (b.kind === 'rod') continue;
-    const ends = b.kind === 'rail' || b.kind === 'hat' || b.kind === 'divider', none = b.kind === 'back';
+    const ends = ['rail', 'kick', 'hat', 'divider'].includes(b.kind), none = b.kind === 'back';
     add(b.bay, b.kind, b.T, b.kind === 'shelf' ? b.L - CAB_CUT.shelf : b.L, b.B, none ? 0 : 2, none || ends ? 0 : 2);
   }
   const box = cabBoards(o, true).filter(b => b.kind === 'box'); // four per drawer: side, side, back, bottom
