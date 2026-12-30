@@ -4850,6 +4850,34 @@ check('system cabinet boards: tab, one line per board, kick boards shared, CSV',
   return `${r.pcs[0]} boards of A … F, kick boards apart, totals as in the overview`;
 });
 
+// CAB-SUM: the project panel totals: 才 per room (a room with more cabinets opens to the numbered ones, a click selects one), the
+// same totals as the tabs of the quantities view, special hinges added up, all floors; the section starts open and remembers being closed.
+check('system cabinet totals in the project panel: rooms, numbers, hinges, floors', async page => {
+  const r = await page.evaluate(`(async () => {
+    closeModal(); P = newProject(); fi = 0; loadProject(P); sel = []; ui.cabRooms = null; ui.qtyAll = false; try { localStorage.removeItem('fp_props_sec'); } catch (e) { } refresh();
+    const q = s => document.querySelector('#props ' + s), qa = s => [...document.querySelectorAll('#props ' + s)], sec = () => q('details.psec[data-sk="cab"]'), out = { none: !sec() };
+    const f = F(), room = (name, x) => f.rooms.push({ id: uid(), name, pts: [{ x, y: 0 }, { x: x + 400, y: 0 }, { x: x + 400, y: 400 }, { x, y: 400 }], floor: 'none', color: '#cccccc' }); room('Hall', 0); room('Bed', 400);
+    const put = (fl, id, w, x) => { const o = mkFurn(Object.assign({}, BYID[id], { w }), x, 200); fl.furn.push(o); return o; };
+    const a = put(f, 'sysLow', 90, 200), b = put(f, 'sysWard', 135, 500), c = put(f, 'sysWard', 180, 700); c.cab.thick = 1; P.floors.push(newFloor('Up')); const d = put(P.floors[1], 'sysOpen', 90, 100);
+    commit(); sel = []; refresh(); out.open = sec().open;
+    const num = e => parseFloat(e.querySelector('b').textContent), text = e => e.querySelector('span').textContent, tot = os => os.reduce((s, o) => s + cabCaiSum(cabCut(o)).reduce((t, x) => t + x.cai, 0), 0), near = (x, y) => Math.abs(x - y) < 0.051;
+    out.rows = qa('.psec > button.stat').map(text); out.closed = qa('.cabrows').length; q('[data-act="cabroom"]').click(); out.inside = qa('.cabrows .stat').map(e => e.querySelector('i').textContent);
+    out.cai = near(num(q('[data-act="cabroom"]')), tot([b, c])) && near(num(qa('.cabrows .stat')[1]), tot([c])) && near(num(q('.cabtot')), tot([a, b, c, d]));
+    ui.qtyAll = true; const T = QTY_TABS.cut.list().total, H = QTY_TABS.hw.list().total, sub = qa('.stat.sub'); ui.qtyAll = false;
+    out.same = T.every((l, i) => text(sub[i]) === l.name && num(sub[i]) === l.more[0]) && H.every(l => qa('.stat').some(e => text(e).startsWith(l.name) && num(e) === l.qty));
+    out.special = num(qa('.stat').find(e => text(e) === 'Special hinges')); out.parts = H.filter(l => /Half-overlay|Thick/.test(l.name)).map(l => l.qty);
+    qa('.cabrows .stat')[1].click(); out.picked = sel.join() === c.id; const s = q('[data-p="thick"]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); out.thin = !('thick' in c.cab); undo(); out.undone = P.floors[0].furn.some(o => o.cab && o.cab.thick === 1);
+    sel = []; refresh(); out.kept = qa('.cabrows').length; q('[data-act="cabgo"][data-fl="1"]').click(); out.floor = fi === 1 && sel.join() === d.id; fi = 0; sel = []; refresh();
+    q('[data-act="cabcut"]').click(); out.all = ui.qtyAll && !!document.querySelector('#modal table.qty') && document.querySelectorAll('#modal .cabw').length; closeModal(); ui.qtyAll = false; ui.qtyTab = '';
+    const tick = () => new Promise(res => setTimeout(res, 30)); sec().open = false; await tick(); refresh(); out.fold = !sec().open; sec().open = true; await tick(); refresh(); out.unfold = sec().open && !/cab/.test(localStorage.getItem('fp_props_sec') || ''); ui.cabRooms = null;
+    return out;
+  })()`);
+  const ok = r.none && r.open && r.rows.length === 3 && /Hall \(A\)$/.test(r.rows[0]) && /Bed \(2 cabinets\)$/.test(r.rows[1]) && /Not in a room \(E\)$/.test(r.rows[2]) && r.closed === 0 && r.inside.join('|') === 'B|C, D' && r.cai && r.same
+    && r.parts.length === 2 && r.special === r.parts[0] + r.parts[1] && r.picked && r.thin && r.undone && r.kept === 1 && r.floor && r.all === 1 && r.fold && r.unfold;
+  if (!ok) throw new Error('cabinet totals: ' + JSON.stringify(r));
+  return `${r.rows.length} rooms, ${r.inside.join(' / ')} behind the second, ${r.special} special hinges, totals as in the lists`;
+});
+
 // #195 / #196: in-app ask / confirm dialogs (Enter submits, Esc aborts with no change, focus stays inside and
 // returns to the opener), modal dialog semantics with focus restore, context-menu keys, named icon buttons.
 check('accessible in-app dialogs, modal focus, menu keys and icon-button names (#195, #196)', async page => {

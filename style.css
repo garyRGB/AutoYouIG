@@ -1069,6 +1069,24 @@ body.props-fold #propsFold.on { color: var(--accent); border-color: var(--accent
 #props .props-adv > summary { list-style: none; display: flex; align-items: center; gap: 8px; }
 #props .muted { line-height: 1.45; }
 #props details.psec p.muted { font-size: 11.5px; }
+/* system cabinet totals: rooms that open, numbered cabinets that select */
+#props button.stat { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); font-family: inherit; text-align: left; cursor: pointer; gap: 8px; }
+#props button.stat:hover span { color: var(--text); }
+#props button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#props .stat.cabroom span, #props .psec > .stat.cabgo span { position: relative; padding-left: 14px; }
+#props .stat.cabroom span::before {
+  content: ''; position: absolute; left: 1px; top: 0.42em; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
+#props .stat.cabroom[aria-expanded=true] span::before { transform: rotate(45deg); top: 0.3em; }
+#props .cabrows { background: var(--panel-hover); }
+#props .cabrows .stat { padding: 5px 0 5px 14px; }
+#props .cabrows i { font-style: normal; font-weight: 700; color: var(--accent); margin-right: 4px; }
+#props .cabrows small { display: block; font-size: 11px; opacity: 0.85; }
+#props .stat b { white-space: nowrap; }
+#props .stat.cabtot span { color: var(--text); font-weight: 700; }
+#props .stat.sub span { padding-left: 14px; }
+#props .psec p.cabw { margin: 6px 0; }
+#props .psec p.cabw.warn { color: var(--warn); }
 
 #props .f input[type=checkbox] {
   appearance: none; -webkit-appearance: none; flex: none;
