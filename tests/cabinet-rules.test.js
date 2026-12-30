@@ -75,15 +75,18 @@ test('inner drawers: only doors outside; fronts set back 85 with a 25 fixed boar
   assert.ok(fr(top, 'door').every(f => f[1] === 800) && top.fronts.find(f => f.in).z1 === 879, 'also for drawers on top of a low cabinet');
 });
 
-test('drawer frame in a wardrobe: a 25 board on each side under the fixed board, outer and inner drawers; nowhere else', () => {
-  const o = card('sysWardD', 90, 60, 250), q = E.cabLayout(o).bays[0], B = E.cabBoards(o), fx = B.filter(b => b.kind === 'filler'), top = B.find(b => b.kind === 'divider');
-  assert.deepStrictEqual(q.frame, [118, 705]);
-  assert.deepStrictEqual(fx.map(b => [b.T, b.x0, b.x1, b.z0, b.z1]), [[25, -432, -407, 118, 705], [25, 407, 432, 118, 705]], 'from the bottom board to the fixed board');
-  assert.ok(top.T === 18 && top.z0 === 705 && fx.every(b => b.y0 === top.y0 && b.y1 === top.y1), 'as deep as the fixed board');
+test('drawer frame: a 25 board on each side under the fixed board, only for inner drawers behind doors', () => {
+  const o = cab(90, 60, 250, [{ t: 'hang', dr: 'in' }]), q = E.cabLayout(o).bays[0], B = E.cabBoards(o), fx = B.filter(b => b.kind === 'filler'), top = B.find(b => b.kind === 'divider');
+  assert.deepStrictEqual(q.frame, q.in);
+  assert.deepStrictEqual(fx.map(b => [b.T, b.x0, b.x1, b.z0, b.z1]), [[25, -432, -407, 118, q.div], [25, 407, 432, 118, q.div]], 'from the bottom board to the fixed board');
+  assert.ok(top.T === 18 && top.z0 === q.div && fx.every(b => b.y0 === top.y0 && b.y1 === 215), 'set back 85 with the drawers');
   assert.ok(E.cabBoards(o, true).filter(b => b.kind === 'box').every(b => b.x0 >= -407 && b.x1 <= 407), 'the boxes run inside the frame');
   E.cabSync(o); assert.ok(E.validateParts(o).ok);
   const n = (id, w, d, h) => E.cabBoards(card(id, w, d, h)).filter(b => b.kind === 'filler').length;
-  assert.deepStrictEqual([n('sysWard', 90, 60, 250), n('sysDresser', 90, 50, 100), n('sysTV', 90, 40, 50), n('sysLowD', 90, 40, 100), n('sysEntry', 45, 40, 250)], [0, 0, 0, 0, 0]);
+  assert.deepStrictEqual([n('sysWardD', 90, 60, 250), n('sysWard', 90, 60, 250), n('sysDresser', 90, 50, 100), n('sysTV', 90, 40, 50), n('sysLowD', 90, 40, 100), n('sysEntry', 45, 40, 250)], [0, 0, 0, 0, 0, 0], 'none for outer drawers');
+  const bare = E.cabLayout(cab(90, 60, 250, [{ t: 'hang', dr: 'in', door: 0 }])).bays[0];
+  assert.strictEqual(bare.frame, null, 'no door, no hinges');
+  assert.ok(bare.fronts.every(f => f.kind === 'drawer' && f.x0 === -429 && f.x1 === 429), 'the fronts take the whole width then');
 });
 
 test('drawer heights one by one, finger gap or flat fronts, too much = drawn smaller and reported', () => {

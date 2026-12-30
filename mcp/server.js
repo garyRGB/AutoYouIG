@@ -1188,9 +1188,9 @@ for (const k of Object.keys(TPL_FINISH)) {
    - dr = 'out' | 'in' on a hang bay = drawers under the rod (absent = none); on a drawer bay 'in' (absent = out).
      out = the fronts show, doors above (外抽). in = full-height doors in front, the drawer fronts set back 85 from the
      outer face of the doors (內抽). dz is not used: the zone follows from the heights.
-   - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29): in a wardrobe the drawers run inside a 25 board on each side, thick enough
-     to clear the hinges, under the 18 fixed board above them. q.frame = [bottom, top] of the side boards (absent = no frame:
-     dressers, sections and outer drawers of a drawer bay run on the cabinet itself). Behind the doors it is set back with the drawers.
+   - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29 / 30): only inner drawers that meet hinges have one, i.e. dr = 'in' behind doors:
+     a 25 board on each side, thick enough to clear the hinges, under the 18 fixed board above them, set back with the drawers.
+     q.frame = [bottom, top] of the side boards, null = no frame: outer drawers and bays without a door run on the cabinet itself.
    - t = seg (分段, Gary, 2026-12-29: 玄關高櫃): segs = [{ k: door | drawer | open, h?, hg?, ns? }, …] from the top down to the
      kick board. h = height in mm of that section (absent = it takes what is left, shared equally); hg = hinge side of its
      single door; ns = its shelves. A fixed board closes every section; next to an open one it sits behind the front, so
@@ -1396,7 +1396,7 @@ function cabLayout(o) {
         if (inn) { // zone between the bottom board (or the top board) and the fixed board, the doors run in front of it
           q.in = q.top ? [zt - S.gap - st.zone, zt] : [zb, zb + S.gap + st.zone]; q.div = q.top ? q.in[0] - S.t : q.in[1];
         } else if (!fill) { q.dz = st.zone; q.div = q.top ? H - q.dz : K + q.dz - S.t; }
-        q.frame = inn ? q.in : t === 'hang' ? [zb, q.div] : null;
+        q.frame = inn && q.door ? q.in : null;
       }
     } else if (t === 'drawer') {
       q.top = !!b.dtop;
@@ -1448,7 +1448,7 @@ function cabLayout(o) {
       if (q.stack) {
         const st = q.stack, inn = q.dr === 'in'; // from the top drawer down
         let z1 = inn ? (q.top ? q.in[1] - S.gap : q.in[1] - st.tail) : q.top ? H : K + st.zone - st.tail;
-        const a = inn ? q.a + S.inSide + S.gap : e[0][0], z = inn ? q.z - S.inSide - S.gap : e[e.length - 1][1];
+        const side = S.gap + (q.frame ? S.inSide : 0), a = inn ? q.a + side : e[0][0], z = inn ? q.z - side : e[e.length - 1][1];
         st.h.forEach((fh, m) => { q.fronts.push(Object.assign({ kind: 'drawer', x0: a, x1: z, z0: z1 - fh, z1, m }, inn ? { in: true } : {})); z1 -= fh + st.g; });
       } else if (q.t === 'drawer' || q.t === 'dresser') {
         const zone = q.t === 'dresser' ? H - K + S.gap : q.dz, fh = (zone - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1], b0 = q.top ? H - q.dz + S.gap : K;
@@ -1483,7 +1483,7 @@ function cabBoards(o, open) {
     const ka = q.first ? a : q.x0, kz = q.last ? z : q.x1; // two backs meet behind the middle board
     add('back', q.i, S.back, cH - 2 * S.t + 2 * S.groove, kz - ka + (q.first ? S.groove : 0) + (q.last ? S.groove : 0), ka, kz, yb + S.backIn, ys, K + S.t, H - S.t);
     if (q.first) for (const rz of Y.rails) add('rail', q.i, S.railT, b1 - b0, S.rail, b0, b1, yb, yb + S.railT, rz, rz + S.rail);
-    if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = q.in ? D / 2 - S.inBack : yf; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
+    if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
     if (q.segs) for (const dz of q.segs.divs) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, dz, dz + S.t);
     if (q.div != null) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) {
