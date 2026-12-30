@@ -75,7 +75,7 @@ test('inner drawers: only doors outside; fronts set back 85 with a 25 fixed boar
   assert.ok(fr(top, 'door').every(f => f[1] === 800) && top.fronts.find(f => f.in).z1 === 879, 'also for drawers on top of a low cabinet');
 });
 
-test('drawer frame: a 25 board on each side and an 18 board across them, only for inner drawers behind doors', () => {
+test('drawer frame: a 25 board where the hinges are and an 18 board across, only for inner drawers behind doors', () => {
   const o = cab(90, 60, 250, [{ t: 'hang', dr: 'in' }]), q = E.cabLayout(o).bays[0], B = E.cabBoards(o), fx = B.filter(b => b.kind === 'filler'), top = B.find(b => b.kind === 'frameTop');
   assert.deepStrictEqual(q.frame, q.in);
   assert.deepStrictEqual(fx.map(b => [b.T, b.x0, b.x1, b.z0, b.z1]), [[25, -432, -407, 118, q.div], [25, 407, 432, 118, q.div]], 'from the bottom board to the crosspiece');
@@ -85,6 +85,9 @@ test('drawer frame: a 25 board on each side and an 18 board across them, only fo
   E.cabSync(o); assert.ok(E.validateParts(o).ok);
   const n = (id, w, d, h) => E.cabBoards(card(id, w, d, h)).filter(b => b.kind === 'filler').length;
   assert.deepStrictEqual([n('sysWardD', 90, 60, 250), n('sysWard', 90, 60, 250), n('sysDresser', 90, 50, 100), n('sysTV', 90, 40, 50), n('sysLowD', 90, 40, 100), n('sysEntry', 45, 40, 250)], [0, 0, 0, 0, 0, 0], 'none for outer drawers');
+  const one = (w, b) => { const o = cab(w, 60, 250, [Object.assign({ t: 'hang', dr: 'in' }, b)]), q = E.cabLayout(o).bays[0], f = q.fronts.find(f => f.in), x = E.cabBoards(o, true).filter(b => b.kind === 'box'); E.cabSync(o); assert.ok(E.validateParts(o).ok); return [E.cabBoards(o).filter(b => b.kind === 'filler').map(b => b.x0 < 0 ? 'L' : 'R').join(''), f.x0 - q.a, q.z - f.x1, x[0].x0 - q.a, q.z - x[1].x1]; };
+  assert.deepStrictEqual([one(45, { hg: 'L' }), one(45, { hg: 'R' })], [['L', 28, 3, 38, 13], ['R', 3, 28, 13, 38]], 'single door: only on the hinge side (Gary, 2026-12-30)');
+  assert.deepStrictEqual([one(90, { door: 1 }), one(90, { door: 1, ds: 'R' })], [['L', 28, 3, 38, 13], ['R', 3, 28, 13, 38]], 'a half door too');
   const bare = E.cabLayout(cab(90, 60, 250, [{ t: 'hang', dr: 'in', door: 0 }])).bays[0];
   assert.strictEqual(bare.frame, null, 'no door, no hinges');
   assert.ok(bare.fronts.every(f => f.kind === 'drawer' && f.x0 === -429 && f.x1 === 429), 'the fronts take the whole width then');

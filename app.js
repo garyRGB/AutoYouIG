@@ -4302,8 +4302,9 @@ for (const k of Object.keys(TPL_FINISH)) {
      out = the fronts show, doors above (外抽). in = full-height doors in front, the drawer fronts set back 85 from the
      outer face of the doors (內抽). dz is not used: the zone follows from the heights.
    - Drawer frame (抽屜框, ㄇ shaped, Gary, 2026-12-29 / 30): only inner drawers that meet hinges have one, i.e. dr = 'in' behind doors:
-     a 25 board on each side (kind filler), thick enough to clear the hinges, set back with the drawers, and an 18 board across them
-     (kind frameTop), joined to the two with KD fittings, so it is no fixed shelf.
+     a 25 board on each side that has hinges (kind filler; one for a single door), thick enough to clear them, set back with the
+     drawers, and an 18 board across (kind frameTop), joined at both ends with KD fittings, so it is no fixed shelf.
+     q.fL / q.fR = thickness of the left / right one (0 = none).
      q.frame = [bottom, top] of the side boards, null = no frame: outer drawers and bays without a door run on the cabinet itself.
    - t = seg (分段, Gary, 2026-12-29: 玄關高櫃): segs = [{ k: door | drawer | open, h?, hg?, ns? }, …] from the top down to the
      kick board. h = height in mm of that section (absent = it takes what is left, shared equally); hg = hinge side of its
@@ -4511,6 +4512,7 @@ function cabLayout(o) {
           q.in = q.top ? [zt - S.gap - st.zone, zt] : [zb, zb + S.gap + st.zone]; q.div = q.top ? q.in[0] - S.t : q.in[1];
         } else if (!fill) { q.dz = st.zone; q.div = q.top ? H - q.dz : K + q.dz - S.t; }
         q.frame = inn && q.door ? q.in : null;
+        q.fL = q.frame && (q.half || q.hinge) !== 'R' ? S.inSide : 0; q.fR = q.frame && (q.half || q.hinge) !== 'L' ? S.inSide : 0;
       }
     } else if (t === 'drawer') {
       q.top = !!b.dtop;
@@ -4562,7 +4564,7 @@ function cabLayout(o) {
       if (q.stack) {
         const st = q.stack, inn = q.dr === 'in'; // from the top drawer down
         let z1 = inn ? (q.top ? q.in[1] - S.gap : q.in[1] - st.tail) : q.top ? H : K + st.zone - st.tail;
-        const side = S.gap + (q.frame ? S.inSide : 0), a = inn ? q.a + side : e[0][0], z = inn ? q.z - side : e[e.length - 1][1];
+        const a = inn ? q.a + q.fL + S.gap : e[0][0], z = inn ? q.z - q.fR - S.gap : e[e.length - 1][1];
         st.h.forEach((fh, m) => { q.fronts.push(Object.assign({ kind: 'drawer', x0: a, x1: z, z0: z1 - fh, z1, m }, inn ? { in: true } : {})); z1 -= fh + st.g; });
       } else if (q.t === 'drawer' || q.t === 'dresser') {
         const zone = q.t === 'dresser' ? H - K + S.gap : q.dz, fh = (zone - S.gap - S.gap * (q.nd - 1)) / q.nd, a = e[0][0], z = e[e.length - 1][1], b0 = q.top ? H - q.dz + S.gap : K;
@@ -4597,7 +4599,7 @@ function cabBoards(o, open) {
     const ka = q.first ? a : q.x0, kz = q.last ? z : q.x1; // two backs meet behind the middle board
     add('back', q.i, S.back, cH - 2 * S.t + 2 * S.groove, kz - ka + (q.first ? S.groove : 0) + (q.last ? S.groove : 0), ka, kz, yb + S.backIn, ys, K + S.t, H - S.t);
     if (q.first) for (const rz of Y.rails) add('rail', q.i, S.railT, b1 - b0, S.rail, b0, b1, yb, yb + S.railT, rz, rz + S.rail);
-    if (q.frame) for (const fx of [a, z - S.inSide]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
+    if (q.frame) for (const fx of [...(q.fL ? [a] : []), ...(q.fR ? [z - S.inSide] : [])]) { const fy = D / 2 - S.inBack; add('filler', q.i, S.inSide, q.frame[1] - q.frame[0], fy - ys, fx, fx + S.inSide, ys, fy, q.frame[0], q.frame[1]); }
     if (q.segs) for (const dz of q.segs.divs) add('divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, dz, dz + S.t);
     if (q.div != null) add(q.frame ? 'frameTop' : 'divider', q.i, S.t, iw, yf - ys, a, z, ys, yf, q.div, q.div + S.t);
     if (q.hat != null) {
@@ -4609,7 +4611,7 @@ function cabBoards(o, open) {
       const y0 = f.in ? D / 2 - S.inBack - S.t : yf + S.doorOff, fw = f.x1 - f.x0;
       if (open && f.kind === 'door') add('door', q.i, S.t, f.z1 - f.z0, fw, f.hinge === 'R' ? f.x1 - S.t : f.x0, f.hinge === 'R' ? f.x1 : f.x0 + S.t, y0, y0 + fw, f.z0, f.z1);
       else if (open && f.kind === 'drawer') { // full extension: the box comes all the way out, its back at the carcass front
-        const B = CAB_BOX, by = f.in ? y0 : yf, side = q.frame ? S.inSide : 0, bd = Math.max(100, Math.floor((by - ys - B.back) / 50) * 50), bx0 = a + side + B.slide, bx1 = z - side - B.slide;
+        const B = CAB_BOX, by = f.in ? y0 : yf, bd = Math.max(100, Math.floor((by - ys - B.back) / 50) * 50), bx0 = a + (q.fL || 0) + B.slide, bx1 = z - (q.fR || 0) - B.slide;
         const bz0 = Math.max(f.z0, f.lo != null ? f.lo : (q.out && q.top ? q.div + S.t : K + S.t)) + 10, bz1 = Math.max(bz0 + 40, f.z1 - 30), y1 = y0 + bd;
         add('drawer', q.i, S.t, f.z1 - f.z0, fw, f.x0, f.x1, y1, y1 + S.t, f.z0, f.z1);
         add('box', q.i, B.side, bd, bz1 - bz0, bx0, bx0 + B.side, by, y1, bz0, bz1);
@@ -4679,7 +4681,7 @@ function cabFollow(list) {
      drawer bottoms none. el / ew = how many of the two long / short edges are banded.
    - An adjustable shelf is 2 mm narrower than the clear width.
    - A drawer = a box of four boards and a bottom, covered by its front, as deep as the open drawer in 3D. Inner drawers
-     behind doors run in the drawer frame (kinds filler and frameTop: 25 boards on both sides, an 18 board across them).
+     behind doors run in the drawer frame (kinds filler and frameTop: 25 boards on the sides with hinges, an 18 board across).
    - The raw board is 2800 × 2070 with the grain along 2800, so the grain follows the long side of every board; big = a board that
      does not fit on one raw board.
    - Counted in 才 (303 × 303 mm) per class: carcass or front, and thickness. min = the least a small board is charged for. */
@@ -4725,7 +4727,7 @@ function cabCaiSum(rows) {
    - Hanging rod = clear width − 14: a side board counts as 20, 5 for the socket on each side; two sockets per rod.
    - Every adjustable shelf has 4 shelf pins, every fixed shelf 4 connectors; shelves deeper than 650: 6.
    - Every joint = 2 cam fittings (KD) + 2 dowels, 3 in a cabinet deeper than 700: top and bottom board (2 ends each), middle board
-     (2 ends), the two corners of a drawer frame (its crosspiece is no fixed shelf, so no connectors). A back rail has 1 of each at both ends.
+     (2 ends), the two ends of the crosspiece of a drawer frame (no fixed shelf, so no connectors). A back rail has 1 of each at both ends.
    - 4 feet per body, 2 more under a middle board; none without a kick board.
    - Not counted, there is no rule yet: how frame sides, kick board and drawer boxes are fixed; pulls; spares. */
 const CAB_HW = { rod: 14, shelfDeep: 650, jointDeep: 700, near: 5, doorMax: 2400, slide: [250, 600] };
