@@ -16438,9 +16438,9 @@ function bcPost() {
 function syncNoteSave() { bcPost(); if (!gdEvery()) gdSyncSoon(); } // zamanlayıcı kipinde Drive'a yükleme zamanlayıcıyla
 
 /* --- Google Drive --- */
-// Google Cloud Console → OAuth istemci kimliği (Web uygulaması, yetkili JavaScript kaynağı: https://mewego.github.io).
+// Google Cloud Console → OAuth istemci kimliği (Web uygulaması, yetkili JavaScript kaynağı: https://garyrgb.github.io — bu çatalın kendi kimliği).
 // Boşsa ☁ Eşitle penceresinin "Gelişmiş" bölümünden bir kimlik girilebilir (çatallar / kendi sunucusu için).
-const GDRIVE_CLIENT_ID = '995148037458-0su6gsdurmfjs1l0u1kpqgp0tu3rsddd.apps.googleusercontent.com';
+const GDRIVE_CLIENT_ID = '942215760761-q91159e23u3u4b184gib2vkkh4duijpb.apps.googleusercontent.com';
 const GD_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const GD_API = 'https://www.googleapis.com/drive/v3', GD_UP = 'https://www.googleapis.com/upload/drive/v3';
 const GD_FOLDER = 'Floor Planner';
