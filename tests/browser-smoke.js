@@ -4883,8 +4883,8 @@ check('system cabinet totals in the project panel: rooms, numbers, hinges, floor
 });
 
 // Loose board (層板 / 檯面): the card dropped on a cabinet with the mouse lies on its top, a corner pulled to the next cabinet runs over both,
-// it follows a lower cabinet, the panel changes the thickness, lists and totals count it.
-check('loose board: card on a cabinet, pulled over the next one, follows the height, thickness; boards list and totals', async page => {
+// it follows a lower cabinet, the panel changes the thickness, lists and totals count it; on the wall 60 × 30 with hidden screws, a warning when wider.
+check('loose board: card on a cabinet, pulled over the next one, follows the height, thickness; boards list and totals; hidden screws on the wall', async page => {
   const p0 = await page.evaluate(`(() => {
     closeModal(); if (ui.view3d) show3D(false); P = newProject(); fi = 0; loadProject(P); sel = []; ui.snap = true; const f = F(), put = (id, x) => { const o = mkFurn(BYID[id], x, 100, 0); o.id = id + x; f.furn.push(o); };
     put('sysLow', 100); put('sysLowD', 250); commit(); refresh(); view.z = 1; view.x = 100; view.y = 100; render();
@@ -4904,9 +4904,14 @@ check('loose board: card on a cabinet, pulled over the next one, follows the hei
     const f = F(), b = () => F().furn.find(o => o.board), out = {}; for (const o of f.furn) if (o.cab) o.h = 90; commit(); out.low = b().elev; undo();
     sel = [b().id]; refresh(); const s = document.querySelector('#props [data-k="board"][data-p="T"]'); s.value = '18'; s.dispatchEvent(new Event('change', { bubbles: true })); out.thin = b().h + ' ' + b().board.T; undo(); out.back = b().h;
     const T = QTY_TABS.cut.list(); out.row = T.groups.filter(g => /^Worktop/.test(g.nos[0])).map(g => g.nos[0] + ' ' + g.title + ' ' + g.lines[0].spec).join(); out.sum = T.total.find(l => /Worktops/.test(l.name)).more[0];
-    sel = []; refresh(); out.total = [...document.querySelectorAll('#props .stat')].some(e => /Worktops and loose shelves 25 mm/.test(e.textContent)); return out;
+    sel = []; refresh(); out.total = [...document.querySelectorAll('#props .stat')].some(e => /Worktops and loose shelves 25 mm/.test(e.textContent));
+    const w = mkFurn(BYID.sysBoard, 200, 400, 0); F().furn.push(w); commit(); sel = [w.id]; refresh(); const st = () => [...document.querySelectorAll('#props .cabp .stat')].map(e => e.textContent).find(t => /^Hidden/.test(t)), set = v => { const i = document.querySelector('#props [data-k="furn"][data-p="w"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); };
+    out.wall = [w.w, w.d, st(), document.querySelectorAll('#props .cabp .warn').length].join(); set('90'); out.wide = [st(), document.querySelectorAll('#props .cabp .warn').length, QTY_TABS.hw.list().warn.length].join(); document.querySelector('#props [data-act="boardauto"]').click();
+    out.auto = selObjs()[0].o.w; const H = QTY_TABS.hw.list(); out.hw = H.groups.at(-1).nos[0] + ' ' + H.groups.at(-1).lines[0].qty + ' ' + H.total.at(-1).name;
+    F().walls.push({ id: 'wx', a: { x: 0, y: 600 }, b: { x: 600, y: 600 }, t: 20, h: 270 }); commit(); const o = b(), g = JSON.parse(JSON.stringify(o)); sel = [o.id]; ui.drag = { start: { x: o.x, y: o.y }, anchor: { x: o.x, y: o.y }, orig: new Map([[o.id, g]]), conn: [] };
+    for (const y of [560, 572, 574]) doMove({ x: 300, y }, {}); ui.drag = null; out.off = [o.w, o.d, Math.abs(o.y - 600) - o.d / 2, o.elev].join(); return out;
   })()`);
-  const want = { low: 90, thin: '1.8 18', back: 2.5, row: 'Worktop 1 on top of A, B 2400 × 400 × 25 mm', sum: 10.5, total: true };
+  const want = { low: 90, thin: '1.8 18', back: 2.5, row: 'Worktop 1 on top of A, B 2400 × 400 × 25 mm', sum: 10.5, total: true, wall: '60,30,Hidden shelf screw2 screws · 30 cm apart,0', wide: 'Hidden shelf screw3 screws · 30 cm apart,1,1', auto: 60, hw: 'Loose shelf 2 2 Hidden shelf screw', off: '240,30,10,150' };
   if (placed !== '100,100,90,40,2.5,100,sysLow100' || pulled !== '175,100,240,40,2.5,100,sysLow100' || JSON.stringify(r) !== JSON.stringify(want)) throw new Error('loose board: ' + JSON.stringify({ placed, pulled, r }));
   return 'on the cabinet, 240 cm over two cabinets, 10.5 才, follows the height';
 });

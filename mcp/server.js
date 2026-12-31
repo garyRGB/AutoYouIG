@@ -119,7 +119,7 @@ const CATALOG = [
   { id: 'sysLowD', cat: 7, name: 'Sistem Alçak Dolap (çekmeceli)', en: 'System Low Cabinet (drawer)', w: 90, d: 40, h: 100, icon: '🗄️', k: 'rect', color: '#b08968' },
   { id: 'sysTV', cat: 7, name: 'Sistem TV Ünitesi', en: 'System TV Unit', w: 90, d: 40, h: 50, icon: '📺', k: 'rect', color: '#b08968' },
   { id: 'sysDresser', cat: 7, name: 'Sistem Şifonyer', en: 'System Dresser', w: 90, d: 50, h: 100, icon: '🗄️', k: 'rect', color: '#b08968' },
-  { id: 'sysBoard', cat: 7, name: 'Sistem Tabla / Raf', en: 'Worktop / Loose Shelf', w: 90, d: 40, h: 2.5, icon: '🪵', k: 'rect', color: '#d2b48c' },
+  { id: 'sysBoard', cat: 7, name: 'Sistem Tabla / Raf', en: 'Worktop / Loose Shelf', w: 60, d: 30, h: 2.5, icon: '🪵', k: 'rect', color: '#d2b48c' },
 ];
 const BYID = Object.fromEntries(CATALOG.map(c => [c.id, c]));
 // height above the floor (cm) that wall-mounted catalogue items get by default — mirror of app.js CAT_ELEV (#61)
@@ -1583,6 +1583,9 @@ function cabFollow(list) {
 }
 // ---- loose board (層板 / 檯面) ----
 const BOARD_T = [25, 18], BOARD_OVER = 60; // thicknesses (mm), the first one is the default; largest overhang (cm)
+// a board that hangs on the wall (on no cabinet, not between two): at most 60 wide and 30 deep, that is also its automatic size; hidden screws at most
+// 30 apart, 2 at least (Gary, 2026-12-31). z = the height it goes to when it is taken off a cabinet and had none before
+const BOARD_WALL = { w: 60, d: 30, gap: 30, min: 2, z: 150 };
 function cleanBoard(o) {
   if (!o || typeof o !== 'object' || o.board == null) return o;
   if (o.cab != null) { delete o.board; return o; }
@@ -1633,9 +1636,33 @@ function boardFit(o, list) {
   delete o.mount; b.at = cabPose(c);
   return true;
 }
+// does a cabinet stand against both ends of board o, at its height? Then it is held by their side boards
+function boardGap(o, list) {
+  const z = +o.elev || 0, hw = (+o.w || 0) / 2, hd = (+o.d || 0) / 2, T = o.board.T / 10; let L = false, R = false;
+  for (const c of list) {
+    if (!c.cab || cabOverlap(c, o) == null || (+c.elev || 0) > z + 0.05 || cabTop(c) < z + T - 0.05) continue;
+    const q = boardBox(c, o); if (Math.min(q.v1, hd) - Math.max(q.v0, -hd) <= Math.min(+c.d || 0, +o.d || 0) / 2) continue;
+    if (Math.abs(q.u1 + hw) <= 0.5) L = true; if (Math.abs(q.u0 - hw) <= 0.5) R = true;
+  }
+  return L && R;
+}
+const boardOnWall = (o, list) => !!o.board && !(o.board.on && list.some(x => x.id === o.board.on && x.cab)) && !boardGap(o, list);
+const boardScrews = o => Math.max(BOARD_WALL.min, Math.ceil((+o.w || 0) / BOARD_WALL.gap - 1e-6)); // shared out evenly, half a gap at both ends: 60 → 15 | 30 | 15
+// the automatic size of a board on the wall; typed or pulled sizes stay. The middle and the back edge keep their place
+function boardWallSize(o) {
+  const b = o.board, w = b.ow ? +o.w || 0 : BOARD_WALL.w, d = b.od ? +o.d || 0 : BOARD_WALL.d, back = -(+o.d || 0) / 2;
+  if (w !== o.w || d !== o.d) boardPut(o, Object.assign({}, o), -w / 2, w / 2, back, back + d);
+}
+// a board whose height is the top of a cabinet under it (typed, or placed by the MCP) lies on that cabinet
+function boardLink(o, list) {
+  const b = o.board; let best = null, ov = 0.5;
+  for (const x of list) { if (!x.cab || Math.abs(cabTop(x) - (+o.elev || 0)) > 0.05) continue; const v = cabOverlap(o, x) || 0; if (v > ov) { best = x; ov = v; } }
+  if (!best) return false;
+  b.on = best.id; b.was = BOARD_WALL.z; delete b.oz; boardFit(o, list); return true;
+}
 // after any change: boards stay on their cabinet. A cabinet that moved takes its board along (one of a length of its own only when it then
 // lies on more cabinet than where it is: a row that moves together); a board that was moved or copied (or whose cabinet is gone) goes to
-// the cabinet of its height it covers most, else the link is dropped and it stays where it is
+// the cabinet of its height it covers most, else the link is dropped and it hangs where it is
 function boardFollow(list) {
   const lies = o => list.reduce((m, x) => x.cab && Math.abs(cabTop(x) - (+o.elev || 0)) <= 0.5 ? m + (cabOverlap(o, x) || 0) * Math.min(o.w * o.d, x.w * x.d) : m, 0);
   for (const o of list) {
@@ -1651,7 +1678,7 @@ function boardFollow(list) {
       for (const x of list) { if (!x.cab || (x !== c && Math.abs(cabTop(x) - (+o.elev || 0)) > 0.5)) continue; const v = (cabOverlap(o, x) || 0) + (x === c ? 1e-6 : 0); if (v > ov) { best = x; ov = v; } }
       c = best;
     }
-    if (c) { b.on = c.id; boardFit(o, list); } else { delete b.on; delete b.at; delete b.was; }
+    if (c) { b.on = c.id; boardFit(o, list); } else { delete b.on; delete b.at; delete b.was; if (!boardGap(o, list)) boardWallSize(o); }
   }
 }
 // the cabinets board o lies on, from left to right
@@ -4534,7 +4561,7 @@ function mkFurn(f, a) {
   }
   if (CAT_PARTS[def.id]) { o.parts = CAT_PARTS[def.id](def.w, def.d, def.h); o.pbase = { w: def.w, d: def.d, h: def.h }; o.partsV = PARTS_V; } // multi-part catalogue item
   if (CAT_CAB[def.id]) { o.cab = a.cab && typeof a.cab === 'object' ? Object.assign({ v: CAB_V }, JSON.parse(JSON.stringify(a.cab))) : cabDefault(def.id); cabSync(o); } // parametric system cabinet: boards from the size
-  if (def.id === 'sysBoard') { o.board = { T: Math.round(+o.h * 10) }; cabSync(o); } // loose board: 25 or 18 mm thick
+  if (def.id === 'sysBoard') { o.board = { T: Math.round(+o.h * 10) }; if (a.w != null) o.board.ow = true; if (a.d != null) o.board.od = true; if (a.elev != null) boardLink(o, f.furn); cabSync(o); } // loose board: 25 or 18 mm thick
   if (def.k === 'roof') { // parametric roof (#115, #175): same defaults as the app; elev = top of the walls (floor wall height)
     if (a.roofType != null && !ROOF_TYPES[a.roofType]) throw new Error('roofType must be one of ' + Object.keys(ROOF_TYPES).join(', '));
     if (a.rmat != null && !ROOF_MATS[a.rmat]) throw new Error('rmat must be one of ' + Object.keys(ROOF_MATS).join(', '));
@@ -5141,7 +5168,7 @@ tool('add_furniture',
     name: { type: 'string', description: 'Override the display name.' },
     w: { type: 'number', description: 'Override width (cm).' },
     d: { type: 'number', description: 'Override depth (cm).' },
-    h: { type: 'number', description: 'Override height (cm, 3D). sysBoard (loose board: worktop on a system cabinet or shelf): its thickness, 2.5 or 1.8; as a worktop give it the x / y / rot, the depth and the summed width of the cabinets and elev = their top.' },
+    h: { type: 'number', description: 'Override height (cm, 3D). sysBoard (loose board: worktop on a system cabinet or shelf): its thickness, 2.5 or 1.8. With x / y over a system cabinet and elev = its top it becomes its worktop (as long and as deep as the cabinet; w = longer, over several cabinets). On the wall it is 60 × 30, at most 60 wide and 30 deep.' },
     color: { type: 'string', description: 'Override color (#hex).' },
     elev: { type: 'number', description: 'Height above the floor in cm (-500..500; negative = below the floor), for wall-mounted items (TV, cabinet, mirror, shelf). Wall items (tvw, art, shelfW, ac, cabU, wmirror) default to a typical height; everything else defaults to 0. A roof defaults to the floor wall height (top of the walls).' },
     roofType: { type: 'string', enum: Object.keys(ROOF_TYPES), description: 'catalogId "roof" only: flat | gable | hip | shed. Default gable. w × d = footprint at the wall line (the eaves overhang it); h is derived.' },
@@ -5515,7 +5542,11 @@ tool('update_object',
     if (found.kind === 'furn' && 'parts' in props) cleanParts(found.o);
     if (found.kind === 'furn' && found.o.board && typeof found.o.board === 'object') { if ('h' in props && !('board' in props)) found.o.board.T = Math.round(+props.h * 10); if ('parts' in props && !('board' in props)) delete found.o.board; } // loose board: h = its thickness; own parts end it
     if (found.kind === 'furn' && found.o.cab != null && 'parts' in props && !('cab' in props)) delete found.o.cab; // own parts: no longer parametric
-    if (found.kind === 'furn') cabSync(found.o); // parametric cabinet: boards follow w/d/h and cab
+    if (found.kind === 'furn' && found.o.board && !('board' in props)) { // a size given here is a size by hand; put on the top of a cabinet it lies on it
+      if ('w' in props) found.o.board.ow = true; if ('d' in props) found.o.board.od = true;
+      if (['x', 'y', 'rot', 'elev'].some(k => k in props)) { delete found.o.board.on; delete found.o.board.at; delete found.o.board.was; boardLink(found.o, f.furn); }
+    }
+    if (found.kind === 'furn') { cabSync(found.o); if (found.o.cab || found.o.board) boardFollow(f.furn); } // parametric cabinet: boards follow w/d/h and cab, worktops follow their cabinet
     if (found.kind === 'furn') {
       if (found.o.k === 'roof' && 'pts' in props) {
         if (props.pts === null) delete found.o.pts;

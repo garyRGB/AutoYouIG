@@ -10,13 +10,13 @@ const { read, markerBlock, mcpClient } = require('./helpers/repo');
 const appJs = read('app.js').replace(/\r\n/g, '\n');
 const serverJs = read('mcp/server.js').replace(/\r\n/g, '\n');
 const names = ['cabNew', 'cabSync', 'cabFollow', 'cabOverlap', 'cabKick', 'cabLayout', 'cleanBoard', 'boardSync', 'boardBox', 'boardPut', 'boardRow', 'boardFit', 'boardFollow', 'boardCabs', 'boardLid', 'cabTop', 'BOARD_T', 'BOARD_OVER',
-  'boardCut', 'cabCutOf', 'cabCut', 'cabCai', 'cabCaiSum', 'cabBand', 'boardNumbers', 'validateParts'];
+  'boardCut', 'cabCutOf', 'cabCut', 'cabCai', 'cabCaiSum', 'cabBand', 'boardNumbers', 'validateParts', 'boardGap', 'boardOnWall', 'boardScrews', 'boardWallSize', 'boardLink', 'BOARD_WALL'];
 // eslint-disable-next-line no-new-func
 const E = new Function(markerBlock(appJs, 'PARTS-ENGINE') + ['CAB-PARAM', 'CAB-CUT', 'CAB-HW'].map(b => markerBlock(appJs, b)).join('\n') + '\nreturn { ' + names.join(', ') + ' };')();
 const snapSrc = appJs.slice(appJs.indexOf('const CAB_SNAP ='), appJs.indexOf('/* ---------- Merdiven hizalama'));
 const ui = { snap: true };
 let floor = { furn: [] };
-const dep = ['cabOverlap', 'cabKick', 'cabTop', 'boardBox', 'boardPut', 'boardRow', 'boardFit', 'boardLid', 'BOARD_OVER'];
+const dep = ['cabOverlap', 'cabKick', 'cabTop', 'boardBox', 'boardPut', 'boardRow', 'boardFit', 'boardLid', 'BOARD_OVER', 'BOARD_WALL', 'boardWallSize', 'boardGap'];
 // eslint-disable-next-line no-new-func
 const S = new Function('ui', 'F', ...dep, 'const clamp = (v, a, b) => Math.max(a, Math.min(b, v));\n'
   + "const FURN_ELEV_MAX = 500, furnElev = o => (o && +o.elev ? Math.max(-FURN_ELEV_MAX, Math.min(FURN_ELEV_MAX, +o.elev)) : 0), furnTilted = o => !!(+o.rx || +o.ry);\n"
@@ -28,9 +28,9 @@ const at = o => [o.x, o.y, o.w, o.d, o.elev || 0];
 const setup = (...furn) => { floor = { furn }; ui.snap = true; return furn; };
 const follow = () => { E.boardFollow(floor.furn); E.cabFollow(floor.furn); };
 
-test('card: tenth in 系統櫃, 90 × 40 × 2.5 cm, 150 cm up, the same in both files, 層板 in Chinese; placing it makes a parametric board', () => {
-  assert.match(appJs, /\['sysDresser',[^\n]*\n  \['sysBoard', 7, '[^']*', 90, 40, 2\.5, /);
-  assert.match(serverJs, /id: 'sysBoard', cat: 7, [^\n]*w: 90, d: 40, h: 2\.5,/);
+test('card: tenth in 系統櫃, 60 × 30 × 2.5 cm, 150 cm up, the same in both files, 層板 in Chinese; placing it makes a parametric board', () => {
+  assert.match(appJs, /\['sysDresser',[^\n]*\n  \['sysBoard', 7, '[^']*', 60, 30, 2\.5, /);
+  assert.match(serverJs, /id: 'sysBoard', cat: 7, [^\n]*w: 60, d: 30, h: 2\.5,/);
   for (const src of [appJs, serverJs]) assert.match(src, /const CAT_ELEV = \{[^}]*sysBoard: 150/);
   assert.ok(read('i18n-zh.js').includes('"Worktop / Loose Shelf": "層板"'));
 });
@@ -94,6 +94,30 @@ test('between two cabinets: with a typed height it fills the gap from side board
   assert.deepStrictEqual(at(b), [170, 30, 60, 40, 40]); assert.strictEqual(b.board.on, undefined);
 });
 
+test('on the wall (Gary, 2026-12-31): 60 × 30 by itself, at most that; typed sizes stay; hidden screws at most 30 apart, 2 at least', () => {
+  const [c, b] = setup(cab('c', 100), board(100, 30)); S.boardSnap(b, null, false); assert.deepStrictEqual([b.w, b.d], [90, 40]);
+  const g = copy(b); b.y = 130; S.boardSnap(b, g, false); assert.deepStrictEqual(at(b), [100, 125, 60, 30, 150], 'taken off the cabinet: 60 × 30, the back edge stays'); assert.strictEqual(E.boardOnWall(b, floor.furn), true);
+  const n = w => E.boardScrews({ w }); assert.deepStrictEqual([20, 30, 45, 60, 61, 90, 91].map(n), [2, 2, 2, 2, 3, 3, 4]);
+  const b0 = copy(b); Object.assign(b, { x: 120, w: 100 }); S.boardResize(b, b0, false, 'w+'); assert.deepStrictEqual([b.w, b.x, b.board.ow], [60, 100, undefined], 'the handle stops at 60');
+  Object.assign(b, { x: 90, w: 40 }); S.boardResize(b, b0, false, 'w+'); assert.deepStrictEqual([b.w, b.x, b.board.ow], [40, 90, true], 'shorter is fine');
+  const b1 = copy(b); Object.assign(b, { y: 135, d: 50 }); S.boardResize(b, b1, false, 'd+'); assert.deepStrictEqual([b.d, b.y, b.board.od], [30, 125, undefined]);
+  S.boardSize(b, 'w', 80); assert.deepStrictEqual([b.w, b.board.ow], [80, true], 'typed: kept, the panel warns'); const g2 = copy(b); b.y += 20; S.boardSnap(b, g2, false); assert.strictEqual(b.w, 80);
+  delete b.board.ow; E.boardWallSize(b); assert.strictEqual(b.w, 60); assert.strictEqual(c.h, 100);
+  const [, z] = setup(cab('c', 100), board(100, 30)); S.boardSnap(z, null, false); floor.furn = [z]; follow(); assert.deepStrictEqual(at(z), [100, 25, 60, 30, 100], 'its cabinet is gone: it hangs there');
+});
+
+test('between two cabinets or on them the 60 × 30 does not apply and there are no hidden screws; one end free = on the wall', () => {
+  const [a, c, b] = setup(cab('a', 95), cab('c', 275), board(180, 40, { elev: 40, board: { oz: true } })); S.boardSnap(b, null, false);
+  assert.deepStrictEqual(at(b), [185, 30, 90, 40, 40]); assert.strictEqual(E.boardOnWall(b, floor.furn), false);
+  c.rot = 180; assert.strictEqual(E.boardGap(b, floor.furn), true, 'the neighbour may face the other way'); c.h = 30; assert.strictEqual(E.boardGap(b, floor.furn), false, 'too low'); c.h = 100; c.x += 5; assert.strictEqual(E.boardOnWall(b, floor.furn), true, 'moved away'); assert.ok(a);
+  const [, w] = setup(cab('x', 100), board(100, 30)); S.boardSnap(w, null, false); assert.strictEqual(E.boardOnWall(w, floor.furn), false);
+});
+
+test('a typed height that is the top of the cabinet under it puts the board on it', () => {
+  const [, b] = setup(cab('c', 100), board(103, 28, { elev: 100, w: 60, d: 30, board: { oz: true } })); assert.strictEqual(E.boardLink(b, floor.furn), true); assert.deepStrictEqual([at(b), b.board.on, b.board.oz], [[100, 30, 90, 40, 100], 'c', undefined]);
+  b.elev = 99; delete b.board.on; assert.strictEqual(E.boardLink(b, floor.furn), false);
+});
+
 test('a low and a wall cabinet above each other: the low one gets the worktop, and a cabinet standing on it goes up by its thickness', () => {
   const low = cab('l', 100), wall = cab('w', 100, { h: 70, d: 35, elev: 145 }), b = board(100, 30); setup(wall, low, b); S.boardSnap(b, null, false); assert.strictEqual(b.board.on, 'l');
   const up = cab('u', 100, { h: 140 }); up.cab.on = 'l'; floor.furn.push(up); follow(); assert.strictEqual(up.elev, 102.5); b.board.T = 18; E.boardSync(b); follow(); assert.strictEqual(up.elev, 101.8);
@@ -126,8 +150,11 @@ test('MCP: add_furniture makes the board, a new height is a new thickness, the s
     await c.tool('new_project', { name: 'Board' });
     const r = await c.tool('add_furniture', { catalogId: 'sysBoard', x: 100, y: 100, w: 240 }); assert.ok(!r.err, r.text);
     const get = async () => JSON.parse((await c.tool('get_project')).text).floors[0].furn[0]; let o = await get();
-    assert.deepStrictEqual([o.board, o.w, o.d, o.h, o.elev, o.parts.length], [{ T: 25 }, 240, 40, 2.5, 150, 1]);
+    assert.deepStrictEqual([o.board, o.w, o.d, o.h, o.elev, o.parts.length], [{ T: 25, ow: true }, 240, 30, 2.5, 150, 1]);
     const u = await c.tool('update_object', { id: o.id, props: { h: 1.8, w: 200 } }); assert.ok(!u.err, u.text); o = await get();
-    assert.deepStrictEqual([o.board, o.w, o.h, o.parts[0].w, o.parts[0].h], [{ T: 18 }, 200, 1.8, 200, 1.8]);
+    assert.deepStrictEqual([o.board, o.w, o.h, o.parts[0].w, o.parts[0].h], [{ T: 18, ow: true }, 200, 1.8, 200, 1.8]);
+    const cb = (await c.tool('add_furniture', { catalogId: 'sysLow', x: 400, y: 100 })).text.match(/ ([a-z0-9]{6,}) \(/)[1]; await c.tool('add_furniture', { catalogId: 'sysBoard', x: 405, y: 100, elev: 100 });
+    await c.tool('update_object', { id: cb, props: { h: 90, x: 420 } }); const wt = JSON.parse((await c.tool('get_project')).text).floors[0].furn[2];
+    assert.deepStrictEqual([wt.board.on, wt.x, wt.w, wt.d, wt.elev], [cb, 420, 90, 40, 90], 'a worktop on the cabinet, it follows');
   } finally { c.stop(); }
 });
