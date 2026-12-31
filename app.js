@@ -16532,7 +16532,8 @@ async function gdOnToken(r) {
   gd.status = 'on'; gdUI();
   try { const a = await (await gdFetch(`${GD_API}/about?fields=user(emailAddress,displayName)`)).json(); c.user = (a.user && a.user.emailAddress) || ''; gdSetCfg(c); } catch (e) { }
   if (gd.pendingOpen) { const f = gd.pendingOpen; gd.pendingOpen = null; await gdOpenFile(f); }
-  gd.list = null; gdUI(); gdSync(false);
+  gd.list = null; gdUI(); await gdSync(false);
+  if (gd.token && gd.list == null && ui.modal === 'sync') gdLoadList(); // pencere açıkken bağlanıldı: liste "Yükleniyor…"da kalmasın
 }
 function gdExpired() {
   gd.token = null; gd.exp = 0;
