@@ -76,3 +76,21 @@ test('connected but this project is not chosen for Drive: no sync, the toast off
   r.btn().onclick();
   assert.deepStrictEqual(r.calls, [['pick', 'p1', true], ['sync', true]]);
 });
+
+test('connecting with the ☁ dialog open loads the Drive list after the first sync (it used to stay on "Loading…")', async () => {
+  const run = async modal => {
+    const calls = [];
+    const f = new Function('calls', 'modal', `
+      const gd = { texDone: new Set(), pendingOpen: null, list: null, token: null }, ui = { modal };
+      const L = (tr, en) => en, GD_SCOPE = 's', GD_API = '', google = { accounts: { oauth2: {} } }, sessionStorage = { setItem() {} };
+      const gdCfg = () => ({}), gdSetCfg = () => {}, gdUI = () => {}, gdOpenFile = async () => {};
+      const gdFetch = async () => ({ json: async () => ({ user: {} }) });
+      const gdSync = async () => { await null; calls.push('sync'); }, gdLoadList = () => calls.push('list');
+      ${fnSrcOf(src, 'gdOnToken').replace(/^(async )?function/, 'async function')}
+      return gdOnToken;`)(calls, modal);
+    await f({ access_token: 't', expires_in: 3600 });
+    return calls;
+  };
+  assert.deepStrictEqual(await run('sync'), ['sync', 'list']);
+  assert.deepStrictEqual(await run(null), ['sync'], 'dialog closed: loaded when it opens');
+});
