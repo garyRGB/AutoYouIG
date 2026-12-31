@@ -4,7 +4,7 @@ compatibility_date = "2025-04-07"
 
 [vars]
 ALLOWED_ORIGINS = "https://mewego.github.io"
-GOOGLE_CLIENT_ID = "995148037458-0su6gsdurmfjs1l0u1kpqgp0tu3rsddd.apps.googleusercontent.com"
+GOOGLE_CLIENT_ID = "942215760761-q91159e23u3u4b184gib2vkkh4duijpb.apps.googleusercontent.com"
 
 [durable_objects]
 bindings = [
